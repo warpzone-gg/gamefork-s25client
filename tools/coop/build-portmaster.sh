@@ -74,7 +74,7 @@ cmake -S . -B "$BUILD" -G Ninja -DCMAKE_TOOLCHAIN_FILE="$ROOT/tools/coop/portmas
     -DCMAKE_EXE_LINKER_FLAGS="-fuse-ld=lld -s" -DCMAKE_SHARED_LINKER_FLAGS="-fuse-ld=lld -s" \
     -DCMAKE_MODULE_LINKER_FLAGS="-fuse-ld=lld -s" \
     -DRTTR_OPENGL=GL4ES -DFETCHCONTENT_SOURCE_DIR_GL4ES="$PM/src/gl4es" -DNOX11=ON -DSTATICLIB=ON \
-    -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$STAGE" -DRTTR_WARPZONE_DIR="$WZ" \
+    -DCMAKE_POSITION_INDEPENDENT_CODE=ON -DCMAKE_INSTALL_PREFIX="$STAGE" -DRTTR_WARPZONE_DIR="$WZ" ${S25COOP_NO_WARPZONE:+-DRTTR_ENABLE_WERROR=OFF} \
     -DSDL_MIXER_INCLUDE_DIR="$MIXER/include/SDL2" -DSDL_MIXER_LIBRARY="$MIXER/lib/libSDL2_mixer.so"
 cmake --build "$BUILD" --parallel "${JOBS:-8}"
 # gl4es writes its static libGL.a to <top source dir>/lib (already linked into the driver): not ours to keep.

@@ -29,5 +29,6 @@ for i in $(seq 210 219); do
     cp "$src/MISS$i.wld" "$DEST/MISS$i.WLD"
     cp "$src/MISS$i.lua" "$DEST/MISS$i.lua"
 done
-patch -p1 --quiet --no-backup-if-mismatch < tools/coop/roman2.patch
+patch -p1 -s < tools/coop/roman2.patch
+rm -f "$DEST"/*.orig
 echo "Fan campaign roman2 ready in $DEST"

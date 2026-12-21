@@ -55,7 +55,7 @@ namespace {
     }
 
     /// A JSON string literal for ids and reasons (no control characters expected; quotes and backslashes escaped).
-    std::string quote(const std::string& s)
+    [[maybe_unused]] std::string quote(const std::string& s)
     {
         std::string out = "\"";
         for(const char c : s)
@@ -99,25 +99,25 @@ namespace {
     };
     std::shared_ptr<PlayableScan> playableScan;
 
-    bool seamlessOff()
+    [[maybe_unused]] bool seamlessOff()
     {
         const char* off = getenv("S25COOP_NO_SEAMLESS");
         return off && *off && std::string(off) != "0";
     }
 
-    void quit()
+    [[maybe_unused]] void quit()
     {
         GLOBALVARS.notdone = false;
     }
 
-    void setError(const std::string& e)
+    [[maybe_unused]] void setError(const std::string& e)
     {
         LOG.write("Warp switch: %1%\n") % e;
         errorLine = e;
         errorSince = Clock::now();
     }
 
-    void reset()
+    [[maybe_unused]] void reset()
     {
 #ifdef RTTR_WITH_WARPZONE
         if(group)
@@ -133,7 +133,7 @@ namespace {
         statusLine.clear();
     }
 
-    bool saveGame()
+    [[maybe_unused]] bool saveGame()
     {
         std::string title = accounts::SafeSaveTitle(GAMECLIENT.getMapTitle() + " (Warp)");
         if(title.empty())

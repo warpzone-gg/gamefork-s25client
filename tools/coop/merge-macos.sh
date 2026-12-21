@@ -27,12 +27,14 @@ while IFS= read -r -d '' f; do
     n=$((n + 1))
 done < <(find "$tmp/arm" -type f -print0)
 [ "$n" -gt 0 ] || { echo "no Mach-O files found" >&2; exit 1; }
-# Signatures: libraries first, then the executables, then the bundle.
+# A library only the x86_64 build bundled would be missing on Intel Macs.
+while IFS= read -r -d '' f; do
+    rel=${f#"$tmp/x86/"}
+    is_macho "$f" && ! is_macho "$tmp/arm/$rel" && { echo "$rel: only in the x86_64 build" >&2; exit 1; }
+done < <(find "$tmp/x86" -type f -print0)
+# lipo invalidated the signatures: sign every Mach-O file ad hoc again, as the build itself does.
 APP="$tmp/arm/s25coop/s25client.app"
-find "$APP" -type f -name '*.dylib' -exec codesign --force --sign - {} \;
-while IFS= read -r -d '' f; do is_macho "$f" && codesign --force --sign - "$f"; done < <(find "$APP/Contents/MacOS" -type f -perm -u+x -print0)
-codesign --force --sign - "$APP"
-codesign --verify --deep --strict "$APP"
+cmake -DCMAKE_HOST_APPLE=1 -DAPP_DIR="$APP" -P "$ROOT/tools/release/signAppleBundle.cmake"
 lipo -info "$APP/Contents/MacOS/s25client"
 OUT="$ROOT/build/dist/s25coop-$VERSION-macos-universal.tar.gz"
 mkdir -p "$(dirname "$OUT")"

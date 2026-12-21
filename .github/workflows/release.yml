@@ -140,7 +140,9 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - name: Packages
-        run: brew install cmake ninja boost sdl2 sdl2_mixer gettext miniupnpc
+        run: |
+          brew install cmake ninja boost sdl2 sdl2_mixer gettext miniupnpc
+          echo "BOOST_ROOT=$(find "$(brew --cellar)/boost/"* -maxdepth 0 -type d | tail -n1)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:
           submodules: true

@@ -45,14 +45,14 @@ namespace {
 #endif
     Phase phase = Phase::Off;
     bool aborted = false;
-    bool roomReported = false;
+    [[maybe_unused]] bool roomReported = false;
     std::string lastReport;
     std::string statusLine;
     Clock::time_point openedAt, lastMute;
 
     Clock::time_point lastReportAt;
 
-    void report(const std::string& phaseName)
+    [[maybe_unused]] void report(const std::string& phaseName)
     {
 #ifdef RTTR_WITH_WARPZONE
         // The same phase again once a second: the status file is the sign of life the other game watches.
@@ -70,18 +70,18 @@ namespace {
 #endif
     }
 
-    void mute()
+    [[maybe_unused]] void mute()
     {
         AUDIODRIVER.setMasterEffectVolume(0);
         AUDIODRIVER.setMusicVolume(0);
     }
 
-    void quit()
+    [[maybe_unused]] void quit()
     {
         GLOBALVARS.notdone = false;
     }
 
-    void takeOver()
+    [[maybe_unused]] void takeOver()
     {
         auto* driver = VIDEODRIVER.getDriver();
         if(driver)
@@ -93,7 +93,7 @@ namespace {
         LOG.write("Warpzone standby: took over\n");
     }
 
-    std::string text(const boost::property_tree::ptree& tree, const char* key)
+    [[maybe_unused]] std::string text(const boost::property_tree::ptree& tree, const char* key)
     {
         const std::string v = tree.get<std::string>(key, "");
         return v == "null" ? std::string() : v;

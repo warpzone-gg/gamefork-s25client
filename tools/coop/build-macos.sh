@@ -23,7 +23,7 @@ WZ=$(libwarpzone_pkg universal-apple-darwin)
 tools/coop/fan-campaigns.sh
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRTTR_VERSION="$VERSION" \
     ${CCACHE:+-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache} \
-    -DCMAKE_INSTALL_PREFIX="$STAGE" -DBUILD_TESTING=OFF -DRTTR_BUILD_UPDATER=OFF -DRTTR_WARPZONE_DIR="$WZ"
+    -DCMAKE_INSTALL_PREFIX="$STAGE" -DBUILD_TESTING=OFF -DRTTR_BUILD_UPDATER=OFF -DRTTR_WARPZONE_DIR="$WZ" ${S25COOP_NO_WARPZONE:+-DRTTR_ENABLE_WERROR=OFF}
 cmake --build "$BUILD" --parallel "${JOBS:-$(sysctl -n hw.ncpu)}"
 rm -rf "$STAGE"
 # Installs s25client.app with its libraries (fixup_bundle) and signs it ad hoc.

@@ -239,7 +239,7 @@ namespace {
     }
 #endif
 
-    bool startJob(Job job, std::function<JobResult()> run)
+    [[maybe_unused]] bool startJob(Job job, std::function<JobResult()> run)
     {
         if(!Active())
             return false;
@@ -303,7 +303,7 @@ namespace {
     }
 
     /// A JSON status field of wz_sync_status (path like "prefs.upload").
-    std::string syncStatus(const char* path)
+    [[maybe_unused]] std::string syncStatus(const char* path)
     {
 #ifdef RTTR_WITH_WARPZONE
         const auto status = take(wz_sync_status(acc(saveAccount), gameId));

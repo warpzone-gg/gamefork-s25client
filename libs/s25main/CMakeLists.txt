@@ -97,7 +97,7 @@ if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
 endif()
 
 
-# Warpzone rooms (ROADMAP W1-W3): the pinned static libwarpzone package (lib/libwarpzone.a, include/warpzone.h,
+# Warpzone rooms: the pinned static libwarpzone package (lib/libwarpzone.a, include/warpzone.h,
 # NATIVE_LIBS.txt) of the Warpzone platform release. Empty: built without Warpzone (the bridge is a no-op).
 set(RTTR_WARPZONE_DIR "" CACHE PATH "libwarpzone package directory; empty = without Warpzone rooms")
 if(RTTR_WARPZONE_DIR)

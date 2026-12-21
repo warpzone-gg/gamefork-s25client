@@ -23,7 +23,7 @@ WZ=$(libwarpzone_pkg x86_64-linux-gnu)
 tools/coop/fan-campaigns.sh
 cmake -S . -B build/release-linux -G Ninja -DCMAKE_BUILD_TYPE=Release -DRTTR_VERSION="$VERSION" \
     -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache \
-    -DCMAKE_INSTALL_PREFIX="$STAGE" -DBUILD_TESTING=OFF -DRTTR_WARPZONE_DIR="$WZ"
+    -DCMAKE_INSTALL_PREFIX="$STAGE" -DBUILD_TESTING=OFF -DRTTR_WARPZONE_DIR="$WZ" ${S25COOP_NO_WARPZONE:+-DRTTR_ENABLE_WERROR=OFF}
 cmake --build build/release-linux --parallel "${JOBS:-8}"
 rm -rf "$STAGE"
 cmake --install build/release-linux

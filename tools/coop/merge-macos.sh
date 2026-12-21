@@ -33,7 +33,7 @@ while IFS= read -r -d '' f; do
     is_macho "$f" && ! is_macho "$tmp/arm/$rel" && { echo "$rel: only in the x86_64 build" >&2; exit 1; }
 done < <(find "$tmp/x86" -type f -print0)
 # lipo invalidated the signatures: sign every Mach-O file ad hoc again, as the build itself does.
-APP="$tmp/arm/s25coop/s25client.app"
+APP="$tmp/arm/s25coop/RTTR.app"
 cmake -DCMAKE_HOST_APPLE=1 -DAPP_DIR="$APP" -P "$ROOT/tools/release/signAppleBundle.cmake"
 lipo -info "$APP/Contents/MacOS/s25client"
 OUT="$ROOT/build/dist/s25coop-$VERSION-macos-universal.tar.gz"

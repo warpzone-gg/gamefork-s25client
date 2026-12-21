@@ -55,11 +55,15 @@ elseif(APPLE)
     endif()
 
     # Must be the last install step (after strip and bundling), as modifying the binaries invalidates the signature
+    # s25coop: release builds change the bundle after the install and sign it themselves (tools/coop/build-macos.sh)
+    option(RTTR_SIGN_BUNDLE_ON_INSTALL "Sign the app bundle as the last install step" ON)
+    if(RTTR_SIGN_BUNDLE_ON_INSTALL)
     install(CODE "
         set(APP_DIR \"\$ENV{DESTDIR}\${CMAKE_INSTALL_PREFIX}\")
         set(OTOOL_BIN \"${CMAKE_OTOOL}\")
         include(\"${CMAKE_CURRENT_SOURCE_DIR}/signAppleBundle.cmake\")
     ")
+    endif()
 elseif(CMAKE_SYSTEM_NAME STREQUAL "Linux" OR CMAKE_SYSTEM_NAME STREQUAL "FreeBSD" OR CYGWIN)
     configure_executable("bin/rttr.sh.cmake" ${CMAKE_CURRENT_BINARY_DIR} rttr.sh)
     install(PROGRAMS "${CMAKE_CURRENT_BINARY_DIR}/rttr.sh" DESTINATION "${RTTR_BINDIR}")

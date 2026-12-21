@@ -11,7 +11,7 @@ REPORT_PART=game
 export LD_LIBRARY_PATH="$DIR/lib${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
 # The game itself: bin/ on Linux, inside the app bundle on macOS.
 CLIENT="$DIR/bin/s25client"
-[ -x "$CLIENT" ] || CLIENT="$DIR/s25client.app/Contents/MacOS/s25client"
+[ -x "$CLIENT" ] || CLIENT="$DIR/RTTR.app/Contents/MacOS/s25client"
 
 # Optional fault reports: only when a file report-url (one URL) sits next to the game. Releases do not ship one,
 # so by default nothing is sent. Opt out: S25COOP_NO_REPORTS=1

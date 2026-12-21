@@ -18,6 +18,13 @@
 #include "helpers/format.hpp"
 #include "mygettext/mygettext.h"
 #include "ogl/glAllocator.h"
+#include "warpzone/Accounts.h"
+#include "warpzone/Replays.h"
+#include "warpzone/Standby.h"
+#include "warpzone/Warp.h"
+#include "warpzone/WarpSwitch.h"
+#include "warpzone/WarpzoneBridge.h"
+#include "world/ViewportLayout.h"
 #include "libsiedler2/libsiedler2.h"
 #include "s25util/LocaleHelper.h"
 #include "s25util/Log.h"
@@ -28,6 +35,7 @@
 #include <boost/nowide/args.hpp>
 #include <boost/nowide/iostream.hpp>
 #include <boost/program_options.hpp>
+#include <algorithm>
 #include <array>
 #include <cstdlib>
 #include <ctime>
@@ -412,7 +420,7 @@ bool initGame(GameManager& gameManager)
     return true;
 }
 
-int runProgram(po::variables_map& options)
+int runProgram(po::variables_map& options, int argc_, char** argv_)
 {
     LOG.write("%1%\n\n", LogTarget::Stdout) % getProgramDescription();
     if(!LocaleHelper::init())
@@ -443,20 +451,82 @@ int runProgram(po::variables_map& options)
         }
     }
 
+    // Die Kommandozeile wird geprueft, BEVOR Fenster, OpenGL und Audio hochfahren: eine falsche
+    // Angabe soll nicht erst den halben Spielstart kosten, und der Fehler ist so auch auf einem
+    // Rechner ohne Grafikausgabe nachweisbar (tests/s25client/CMakeLists.txt).
+    std::vector<std::string> aiPlayers;
+    if(options.count("ai"))
+        aiPlayers = options["ai"].as<std::vector<std::string>>();
+    const unsigned numLocalPlayers = options["local-players"].as<unsigned>();
+
+    if(numLocalPlayers == 0)
+    {
+        bnw::cerr << "Error: --local-players must be at least 1\n";
+        return 1;
+    }
+    // Befund 3: frueh klemmen statt spaet abschneiden. Ohne diese Schranke nahm
+    // GameClient::SetupLocalPlayers ALLE angeforderten Slots unter lokale Kontrolle, waehrend
+    // dskGameInterface::CreateViews bei MAX_VIEWPORTS wortlos abbrach: die ueberzaehligen
+    // Spieler waeren lokal gesteuert gewesen, haetten aber weder Ansicht noch Eingabegeraet
+    // noch KI bekommen - stumme Geisterslots.
+    if(numLocalPlayers > MAX_VIEWPORTS)
+    {
+        bnw::cerr << "Error: --local-players must not exceed " << MAX_VIEWPORTS
+                  << ", there is one split-screen view per local player\n";
+        return 1;
+    }
+    // F3: --local-players und --ai schliessen sich aus. Frueher hat --ai stillschweigend
+    // gewonnen und die Partie startete als reine KI-Partie.
+    if(numLocalPlayers > 1 && !aiPlayers.empty())
+    {
+        bnw::cerr << "Error: --local-players cannot be combined with --ai\n";
+        return 1;
+    }
+
     SetGlobalInstanceWrapper<GameManager> gameManager(setGlobalGameManager, LOG, SETTINGS, VIDEODRIVER, AUDIODRIVER,
                                                       WINDOWMANAGER);
     try
     {
-        if(!initGame(gameManager))
+        // Warpzone seamless switch: when this start is one (a hand-off), the window is created hidden.
+        warpzone::standby::open(std::vector<std::string>(argv_, argv_ + argc_));
+        const bool initialized = initGame(gameManager);
+        warpzone::standby::ConsumeHidden();
+        if(!initialized)
             return 2;
+        warpzone::standby::Declare();
+        // Warpzone rooms: sign in in the background and read the launcher's join/host arguments
+        // (--warpzone-join <room>, --warpzone-code <code>, --warpzone-host). Stopped on every way out.
+        warpzone::Bridge::get().start(rttr::version::getVersion(), std::vector<std::string>(argv_, argv_ + argc_));
+        // The party page's profiles are this machine's Warpzone accounts (one per seat).
+        warpzone::accounts::Enable();
+        // Warp mode: --warpzone-warp, or the launcher's "Start games in warp mode" for a start without arguments.
+        warpzone::warp::ReadLaunch(std::vector<std::string>(argv_, argv_ + argc_));
+        // Save data per account: the launcher's player (--warpzone-players), else the machine's current one.
+        warpzone::accounts::OpenSaveScope(warpzone::warp::LaunchPlayers().empty() ? std::string() :
+                                                                                    warpzone::warp::LaunchPlayers()[0]);
+        // Campaign progress of the account, fetched while the title screen shows.
+        warpzone::accounts::StartProgressFetch();
+        warpzone::accounts::ResumeReplayUploads(); // replays an earlier session could not send (B11c)
+        struct StopBridge
+        {
+            ~StopBridge()
+            {
+                warpzone::accounts::shutdown();
+                warpzone::Bridge::get().stop();
+            }
+        } stopBridge;
 
         if(options.count("map"))
         {
-            std::vector<std::string> aiPlayers;
-            if(options.count("ai"))
-                aiPlayers = options["ai"].as<std::vector<std::string>>();
-
-            if(!quickStartGame(options["map"].as<std::string>(), aiPlayers))
+            if(!quickStartGame(options["map"].as<std::string>(), aiPlayers, numLocalPlayers,
+                               options.count("share-player") > 0))
+                return 1;
+        }
+        // A Warpzone replay the launcher opens (--warpzone-replay <file>, ROADMAP B11b)
+        else if(const auto wzReplay = warpzone::replays::LaunchFile(std::vector<std::string>(argv_, argv_ + argc_));
+                !wzReplay.empty())
+        {
+            if(!quickStartGame(wzReplay, {}, 1, false))
                 return 1;
         }
 
@@ -469,8 +539,13 @@ int runProgram(po::variables_map& options)
 #endif // !_WIN32
         }
 
+        // A switch to another game still under way is called off (it must not take over a game that is gone).
+        warpzone::switching::Cancel("the game was closed");
         // Spiel beenden
         gameManager.stop();
+        // Unload the audio driver explicitly as doing so during static destruction crashes with sdl2-compat
+        // (fred01/s25client 6a55c9abf; SteamOS and newer distros ship SDL2 as sdl2-compat over SDL3)
+        AUDIODRIVER.unloadDriver();
         libsiedler2::setAllocator(nullptr);
     } catch(const RTTR_AssertError& error)
     {
@@ -507,6 +582,8 @@ int main(int argc, char** argv)
         ("help,h", "Show help")
         ("map,m", po::value<std::string>(),"Map to load")
         ("ai", po::value<std::vector<std::string>>(),"AI player(s) to add")
+        ("local-players", po::value<unsigned>()->default_value(1),"Number of local human players (splitscreen, debug)")
+        ("share-player", "With --local-players: all local players control the same player (couch coop)")
         ("version", "Show version information and exit")
         ("convert-sounds", "Convert sounds and exit")
         ;
@@ -517,7 +594,29 @@ int main(int argc, char** argv)
     po::variables_map options;
     try
     {
-        po::store(po::command_line_parser(argc, argv).options(desc).positional(positionalOptions).run(), options);
+        // The Warpzone launcher passes --warpzone-* arguments (join, host, warp mode, players, some with a value);
+        // they are the bridge's (warpzone::Bridge::Start gets the full command line), not ours. Everything else
+        // is parsed as before, unknown options still being an error.
+        std::vector<std::string> ours;
+        for(int i = 1; i < argc; ++i)
+        {
+            const std::string arg = argv[i];
+            if(arg.rfind("--warpzone-", 0) != 0)
+            {
+                ours.push_back(arg);
+                continue;
+            }
+            // Only these take a value (the others, like --warpzone-warp or --warpzone-host, are flags).
+            static const std::array<const char*, 7> withValue{
+              "--warpzone-join",   "--warpzone-code",   "--warpzone-players", "--warpzone-handoff",
+              "--warpzone-replay", "--warpzone-resume", "--warpzone-tick"};
+            if(arg.find('=') == std::string::npos && i + 1 < argc
+               && std::find_if(withValue.begin(), withValue.end(), [&arg](const char* o) { return arg == o; })
+                    != withValue.end())
+                ++i; // its value
+        }
+        const auto parsed = po::command_line_parser(ours).options(desc).positional(positionalOptions).run();
+        po::store(parsed, options);
         // Catch the generic stdlib exception as hidden visibility messes up boost typeinfo on OSX
     } catch(const std::exception& e)
     {
@@ -541,7 +640,7 @@ int main(int argc, char** argv)
     int result;
     try
     {
-        result = runProgram(options);
+        result = runProgram(options, argc, argv);
     } catch(const RttrExitException& e)
     {
         result = e.code;

@@ -58,3 +58,10 @@ function getAllowedChanges()
         ["aiPortrait"]  = false
     }
 end
+
+-------------------------------- mission events -------------------------------
+function onHumanWinner()
+    rttr:SetCampaignChapterCompleted("world", 5)
+    rttr:EnableCampaignChapter("world", 7) -- sasia
+    rttr:EnableCampaignChapter("world", 8) -- japan
+end

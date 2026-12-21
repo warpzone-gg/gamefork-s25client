@@ -57,6 +57,7 @@ std::string JoinPlayerInfo::makeAIName(const AI::Info& aiInfo, unsigned playerId
             case AI::Level::Easy: name += _(" (easy)"); break;
             case AI::Level::Medium: name += _(" (medium)"); break;
             case AI::Level::Hard: name += _(" (hard)"); break;
+            case AI::Level::Strong: name += _(" (strong)"); break;
         }
     }
 

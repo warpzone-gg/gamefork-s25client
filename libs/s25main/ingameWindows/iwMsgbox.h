@@ -19,6 +19,10 @@ class iwMsgbox : public IngameWindow
     std::vector<std::string> strings;
 
     Window* msgHandler_;
+    /// Id des Knopfes, der die HARMLOSE Antwort traegt (Abbrechen/Nein, sonst der einzige).
+    /// iwMsgbox stellt den Mauszeiger schon immer dorthin; GetPadEntryCtrl gibt der
+    /// Padnavigation denselben Ausgangspunkt.
+    unsigned defaultBtId_ = 0;
 
 public:
     iwMsgbox(const std::string& title, const std::string& text, Window* msgHandler, MsgboxButton button,
@@ -28,8 +32,16 @@ public:
 
     ~iwMsgbox() override;
 
+    /// Another label for the button at index (0 = left); the answer stays that button's MsgboxResult.
+    void SetButtonText(unsigned index, const std::string& text);
+    /// The button the mouse and the pad start on (the harmless answer).
+    void SetDefaultButton(unsigned index);
+
     /// Moves the icon to given position
     void moveIcon(const DrawPoint& pos);
+
+    /// Die Padnavigation faengt auf der harmlosen Antwort an - siehe Window::GetPadEntryCtrl.
+    Window* GetPadEntryCtrl(unsigned /*slot*/) override { return getCtrl<Window>(defaultBtId_); }
 
 private:
     void init(const std::string& text, const ResourceId& iconFile, unsigned iconIdx);

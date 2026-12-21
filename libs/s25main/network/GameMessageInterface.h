@@ -18,7 +18,7 @@
 #define __GENERATE_CALLBACKS(...) \
     BOOST_PP_SEQ_FOR_EACH(__GENERATE_CALLBACK_SINGLE, 0, BOOST_PP_VARIADIC_TO_SEQ(__VA_ARGS__))
 
-/// Generates the class "GameMessageInterface" with one virtual method "OnGameMessage" for each parameter
+/// Generates the class "GameMessageInterface" with one virtual method "onGameMessage" for each parameter
 /// Also handles the required forward declaration of the classes
 /// Example: GENERATE_GAME_MESSAGE_INTERFACE(GM_Foo, GM_Bar) -->
 ///     class GM_Foo; class GM_Bar;
@@ -50,11 +50,16 @@ GENERATE_GAME_MESSAGE_INTERFACE(GameMessage_Ping, GameMessage_Pong,
                                 GameMessage_Player_Color, GameMessage_Player_Kicked, GameMessage_Player_Ping,
                                 GameMessage_Player_New, GameMessage_Player_Ready, GameMessage_Player_Swap,
                                 GameMessage_Player_SwapConfirm, GameMessage_Player_Portrait,
+                                GameMessage_Player_StartWares,
 
                                 GameMessage_Map_Info, GameMessage_MapRequest, GameMessage_Map_Data,
                                 GameMessage_Map_Checksum, GameMessage_Map_ChecksumOK, GameMessage_GGSChange,
                                 GameMessage_RemoveLua, GameMessage_Pause, GameMessage_SkipToGF,
                                 GameMessage_Server_NWFDone, GameMessage_GameCommand, GameMessage_Speed,
 
-                                GameMessage_GetAsyncLog, GameMessage_AsyncLog)
+                                GameMessage_GetAsyncLog, GameMessage_AsyncLog,
+
+                                GameMessage_Coop_JoinMember, GameMessage_Coop_Members, GameMessage_Coop_AllowMembers,
+                                GameMessage_Coop_KickMember, GameMessage_Coop_Removed,
+                                GameMessage_Coop_TakeOver, GameMessage_Coop_View)
 RTTR_POP_DIAGNOSTIC

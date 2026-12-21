@@ -31,6 +31,9 @@ public:
     bool isGameFinished() const { return finished_; }
     AIPlayer* getAIPlayer(unsigned id);
     void addAIPlayer(std::unique_ptr<AIPlayer> newAI);
+    /// Lets the computer play for a (local) player whose controller is gone, or stops it (B7).
+    /// Returns false when nothing changed (there is already an AI for it, or none to stop).
+    bool SetStandInAI(unsigned playerId, bool on);
     void setLua(std::unique_ptr<LuaInterfaceGame> newLua);
 
 private:
@@ -38,6 +41,8 @@ private:
     void statisticStep();
     /// Check if the objective was reached (if set)
     void checkObjective();
+    /// True if any player in the mask (bit i = player i) is human
+    bool IsAnyHuman(unsigned playerMask) const;
 
     bool started_, finished_;
     std::unique_ptr<LuaInterfaceGame> lua;

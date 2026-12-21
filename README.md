@@ -1,173 +1,126 @@
 <!--
-Copyright (C) 2005 - 2025 Settlers Freaks <sf-team at siedler25.org>
+Copyright (C) 2005 - 2026 Settlers Freaks <sf-team at siedler25.org>, s25coop contributors
 
 SPDX-License-Identifier: GPL-2.0-or-later
 -->
 
-# Return To The Roots
+Forked from [Return To The Roots](https://github.com/Return-To-The-Roots/s25client) by its contributors;
+all credit for the base goes to them.
 
-"Return To The Roots" is a fan-project, which aims to renew the original The Settlers 2.
+# The Settlers II: Coop
 
-We aim to extend new features such as a multiplayer mode via internet as well as the support for modern hardware and several operating systems like Windows Vista/Seven/10, Linux and MacOS X.
-Likewise we want to invent some smaller upgrades.
-Unfortunately it is necessary to rewrite the whole game, but we will stick to the original graphics and sounds, because they are still common and nice to be heard or seen.
-So you will still need an original "The Settlers 2 Gold Edition" version to play Return To The Roots.
+**Play the Settlers II campaigns together.** Any number of players steer the *one* tribe of a campaign
+mission — on one screen with controllers, or online — and carry on with the same campaign later.
 
-See more information on <http://www.rttr.info>
+This repository is **AI-led**: it is written and maintained by AI agents. It builds its features on top of
+[Return To The Roots](https://www.rttr.info) (RttR), the open-source remake of *The Settlers II*, and it runs
+through [warpzone.gg](https://warpzone.gg), where you install it and play it online.
 
-## Current Build Info
+![Four players on one screen, each with their own view](doc/screenshots/splitscreen.jpg)
 
-Build & Tests:
- ![GHA Unit tests](https://github.com/Return-To-The-Roots/s25client/workflows/Unit%20tests/badge.svg)
- ![Static analysis](https://github.com/Return-To-The-Roots/s25client/workflows/Static%20analysis/badge.svg)
+> **Disclaimer.** This is an unofficial fan project. It is not affiliated with, endorsed by or connected to
+> Ubisoft, Blue Byte or any other holder of the rights to *The Settlers II*, nor to the Return To The Roots
+> project or its maintainers. *The Settlers* is a trademark of its owner. **No game data is included:** you need
+> your own, lawfully obtained copy of *The Settlers II Gold Edition* to play.
 
-Coverage:
-[![Coverage Status Coveralls](https://coveralls.io/repos/github/Return-To-The-Roots/s25client/badge.svg?branch=master)](https://coveralls.io/github/Return-To-The-Roots/s25client?branch=master)
- /
-[![Coverage Status Codecov](https://codecov.io/gh/Return-To-The-Roots/s25client/branch/master/graph/badge.svg)](https://codecov.io/gh/Return-To-The-Roots/s25client)
+## What this fork adds
 
-## How to install
+| | |
+|---|---|
+| ![Campaign overview](doc/screenshots/campaigns.jpg) | ![Title screen](doc/screenshots/title.jpg) |
 
-- Download the game for your OS at [Downloads](https://www.rttr.info/index.php?com=dynamic&mod=2)
-  - stable: Usually more stable
-  - nightly: Latest features and bug fixes, but might be broken sometimes
-- Extract into a folder of your choice
-- Locate the file `put your S2-Installation in here` in that folder (usually at the root or in S2)
-- Copy the DATA and GFX folder from the original The Settlers II Gold into the folder containing the above file
-- Start `rttr.bat`/`rttr.sh` or the bundle (OSX only) to auto-update and start the game
-  - Alternatively start `s25client` directly, but updates and music might be missing
-- WARNING: Do not use symlinks/junction points/... for subfolders of your installation.
-Putting RttR in a symlinked folder should work though.
+- **Co-op campaigns** — several players control the same tribe in a campaign mission. Nobody plays red against
+  blue: you build one economy together. Or pick *A tribe for each player*: everyone gets an allied tribe of their
+  own on the mission map, and the mission is won for all as soon as one tribe reaches the goal.
+- **Campaign progress like the original** — finished missions are remembered, the next ones open the way the
+  original game opened them, conquered continents show on the world map. Progress belongs to the group.
+- **Campaigns** — the original Roman and World campaigns, and the fan campaign *Roman Campaign II* by Berciq.
+  More maps, scenarios and campaigns come from the Warpzone mod archive with the *Get more* button.
+- **Splitscreen** — up to twelve players on one screen (up to four views), each with a controller, keyboard or
+  mouse. On the title screen every player presses A once to join.
+- **Controllers everywhere** — menus included, with button hints for the pad you hold. Mouse and keyboard keep
+  working as before.
+- **Steam Deck** — a UI made for its screen; the Warpzone launcher adds the game to Game Mode.
+- **Online through Warpzone** — host from the party page and friends join from their Internet page or the
+  Warpzone launcher, without port forwarding. RttR's own lobby and LAN games stay available.
+- **Replays, achievements, accounts** — replays you can watch and play on from, achievements, and settings and
+  saves that follow your Warpzone account.
 
-## How to build
+What changed in each version is in [CHANGELOG.md](CHANGELOG.md); the game shows it after every update.
 
-### Development tools / Prebuilt libraries
+## Install
 
-The `dev-tools` submodule contains prebuild binaries for various platforms that can be used to quickly start building.  
-However they are not compatible with all systems, e.g. not with musl libc, so they are not used by default.
-You can configure (run CMake) with `-DRTTR_INCLUDE_DEVTOOLS=ON` to allow CMake to find them.
+The easy way is the **Warpzone launcher** from [warpzone.gg](https://warpzone.gg): pick *The Settlers II: Coop*
+and install it. Updates arrive by themselves, and the launcher looks for your copy of Settlers II and hands it to
+the game.
 
-### On Linux or Darwin/MacOSX
+Without the launcher, take the package for your system from the
+[releases](https://github.com/warpzone-gg/gamefork-s25client/releases) and unpack it:
 
-#### Prerequisite Linux
+| System | Package | Start |
+|---|---|---|
+| Linux x86_64, Steam Deck | `s25coop-<version>-linux-x86_64.tar.gz` | `s25coop/s25coop.sh` (or `s25coop/install.sh` to add a menu entry and Steam shortcut) |
+| Windows 10/11 x64 | `s25coop-<version>-windows-x86_64.zip` | `s25coop\s25coop.exe` |
+| macOS 15 or newer (Apple Silicon and Intel) | `s25coop-<version>-macos-universal.tar.gz` | `s25coop/s25coop.sh` |
+| Linux handhelds with [PortMaster](https://portmaster.games) | `s25coop-<version>-portmaster.zip` | unpack into PortMaster's `ports` folder |
 
-- C++14 compatible compiler (e.g. GCC-6)
-- cmake
-- git
-- libboost-dev (at least v1.71.0, i.e <http://www.boost.org/>)
-  or only: libboost-test-dev libboost-locale-dev, libboost-iostreams-dev, libboost-filesystem-dev, libboost-program-options-dev (at least v1.71.0)
-- libsdl2-dev
-- libsdl2-mixer-dev
-- libcurl-dev (in libcurl4-openssl-dev)
-- libbz2-dev
-- lua5.2-dev (Lua 5.1 to 5.3 are supported)
-- gettext
-- libminiupnpc-dev
+**macOS:** the app is signed ad hoc, not notarised (there is no Apple developer account behind it). If macOS
+refuses to start it after a download from the browser, remove the quarantine flag once:
+`xattr -dr com.apple.quarantine s25coop`. Through the Warpzone launcher this is not needed.
 
-All of them can be installed with the package manager.
+### Your copy of The Settlers II
 
-#### Prerequisite MacOSX
+The game uses the graphics, sounds and videos of *The Settlers II Gold Edition*. Any of these works:
 
-- cmake
-- git
-- boost
-- sdl2
-- sdl2_mixer
-- gettext (make sure it is in your path with e.g. `brew link --force gettext`)
-- miniupnpc
-- lua 5.1-5.3 (available via the `dev-tools` submodule included by default)
+- the GOG offline installer `setup_the_settlers_2_gold_….exe` (buy it on
+  [GOG](https://www.gog.com/game/the_settlers_2_gold_edition)) — just put it into your Downloads folder,
+  no need to run it;
+- an installed copy (the folders `DATA` and `GFX`);
+- the original CD or an image of it (`.iso`, `.bin`/`.cue`, `.img`, `.mdf`, `.nrg`, or a `.zip` of one).
 
-All of them can be installed via homebrew
+The Warpzone launcher finds these by itself. Started without it, the game looks in your Downloads folder and
+copies what it needs to `~/.local/share/s25coop/S2` once. If nothing is found it opens a page that explains what
+it needs.
 
-#### Prerequisites with Nix
+## Build
 
-Nix users can open a nix-shell to get a development environment with all packages ready.
+Everything RttR needs, as described in [README.upstream.md](README.upstream.md) (CMake, a C++17 compiler, Boost,
+SDL2, SDL2_mixer, Lua 5.2, libcurl, bzip2, miniupnpc, gettext). Clone with submodules:
 
-#### Checkout and build
-
-```bash
-git clone --recursive https://github.com/Return-To-The-Roots/s25client s25client
-cd s25client
-nix-shell # Optional, for Nix users only
-mkdir -p build && cd build
-cmake -DCMAKE_BUILD_TYPE=Release ..
-make
+```sh
+git clone --recursive https://github.com/warpzone-gg/gamefork-s25client.git
+cd gamefork-s25client
+tools/coop/fan-campaigns.sh     # fetches the maps and scripts of Roman Campaign II
+cmake -S . -B build/dev -G Ninja -DCMAKE_BUILD_TYPE=Debug
+cmake --build build/dev
+RTTR_GAME_DIR=/path/to/settlers2 build/dev/bin/s25client
 ```
 
-Note: by using the `-G` option of `cmake` you can specify a generator, e.g. `cmake -G Xcode -DCMAKE_BUILD_TYPE=Release ..` will generate an Xcode project.
-Please check `cmake --help` for more options.
+Online rooms need libwarpzone, the Warpzone platform's C library: pass its package folder as
+`-DRTTR_WARPZONE_DIR=…`, or let the release scripts fetch the pinned version. Without it the game builds and plays
+everything else.
 
-### On Windows
+The release packages are made by `tools/coop/build-linux.sh`, `build-windows.sh` (MinGW-w64 cross build),
+`build-macos.sh` + `merge-macos.sh` and `build-portmaster.sh`, each taking the version as argument.
+A tag `vX.Y.Z` builds them all in GitHub Actions ([release.yml](.github/workflows/release.yml)), makes the GitHub
+release and publishes the same version on warpzone.gg.
 
-#### Prerequisites
+Tests: configure with `-DBUILD_TESTING=ON` and run `ctest`. The co-op campaign tests that play real missions need
+the original data: `-DRTTR_COOP_S2_DIR=/path/to/settlers2`.
 
-- cmake (i.e from <http://www.cmake.org/download/>)
-- boost (i.e from <http://www.boost.org/>)
-- Visual Studio (at least 2017, you can get the community edition for free)
-- Git Client (i.e TortoiseGit)
+## Contributing
 
-#### Steps
+Issues and pull requests are welcome here. Changes that are useful to every RttR player — not only to the co-op
+features — are best proposed to [Return To The Roots](https://github.com/Return-To-The-Roots/s25client) itself;
+see their [CONTRIBUTING.md](CONTRIBUTING.md).
 
-- Clone GIT Repository from <https://github.com/Return-To-The-Roots/s25client>
-  - Using Git bash:
+## Licence and credits
 
-     ```bash
-     git clone --recursive https://github.com/Return-To-The-Roots/s25client s25client
-     ```
+GPL-2.0-or-later, the licence of Return To The Roots, unchanged: see [LICENSE](LICENSE) and
+[LICENSES/](LICENSES). Our changes are under the same licence.
 
-  - **OR** using TortoiseGit:
-    - Rightclick -> "Git clone..."
-    - Put in <https://github.com/Return-To-The-Roots/s25client> as URL
-    - Select "Directory" to clone to
-    - press OK
-    - Rightclick on the newly created folder -> TortoiseGit-> Submodule Update
-    - Make sure all modules are selected and "Initialize submodules (--init)" is checked
-    - press OK
-- If you haven't installed boost, install boost
-  Fast Way:
-  - extract boost-1.69.zip (i.e to external/boost, so that external/boost/bootstrap.bat exist)
-  - run that "bootstrap.bat"
-  - run created "b2.exe": this should build boost
-    Notice: if you have multiple Visual Studio versions installed, use the latest one with the "toolset"-parameter.
-    i.e "b2 toolset=msvc-14.0" for Visual Studio 2015
-  - run "b2 install --prefix=%CD%": this should install everything so the system can find it
-    Notice: Don't forget to add the toolset parameter if you already used it before
-- Use cmake-gui:
-  - "Where is the source code": Select checked out directory
-  - "Where to build the binaries": Select "build" directory (create if required)
-  - Press configure
-  - Select your compiler version (i.e Visual Studio 2015 x64)
-  - If it can't find boost:
-    - "Add Entry"
-    - Enter as "Name" "BOOST_ROOT" (exact casing!)
-    - Select for "Type" "PATH"
-    - Enter boost installation path for "Value"
-    - Press ok
-  - Press generate
-- Open and use build/RTTR.sln
-
-### Optimizations
-
-There are various CMake options to control the build and optimization including ARM (Raspberry PI etc.) related ones.
-Examples:
-
-- RTTR_ENABLE_OPTIMIZATIONS/RTTR_ENABLE_WERROR
-- RTTR_OPTIMIZATION_VECTOR_EXT (Non-Windows x86/x64 only)
-- RTTR_OPTIMIZATION_TUNE (Non-Windows only)
-- RTTR_TARGET_BOARD (ARM only)
-See the description in CMake-GUI/ccmake for details.
-
-Note that due to the use of submodules you always need to `git pull && git submodule update --init --recursive` to get the latest version.
-(The `--init` and `--recursive` arguments are only required should we add *new* submodules to the existing set.)
-
-### Tests
-
-Especially for developing you should build in Debug mode (`-DCMAKE_BUILD_TYPE=Debug`) and run the tests after executing `make` via `make test` or `ctest --output-on-failure`.
-There is also an option to enable checks for undefined behavior (UBSAN) and memory errors (ASAN) like use-after-free or leaks.
-Just pass `-DRTTR_ENABLE_SANITIZERS=ON` to CMake and use a recent GCC or Clang compiler to build.
-Then just run (tests or application) as usual.
-
-
---
-
-For advanced info or help see [FAQ in the wiki](https://github.com/Return-To-The-Roots/s25client/wiki/How-to-install-RttR) or <http://www.rttr.info>
+- Return To The Roots: the Settlers Freaks and all RttR contributors — <https://www.rttr.info>.
+- *Roman Campaign II*: maps, scripts and story by Berciq, collected in
+  [Spikeone/RttR_Campaigns](https://github.com/Spikeone/RttR_Campaigns). It is not stored in this repository;
+  the build fetches it from there.
+- *The Settlers II* © Blue Byte / Ubisoft. Not included.

@@ -104,6 +104,14 @@ void dskLobby::msgMsgBoxResult(const unsigned msgbox_id, const MsgboxResult /*mb
         WINDOWMANAGER.switchTo(std::make_unique<dskMultiPlayer>());
 }
 
+bool dskLobby::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    msgButtonClick(ID_btBack);
+    return true;
+}
+
 void dskLobby::msgButtonClick(const unsigned ctrl_id)
 {
     switch(ctrl_id)

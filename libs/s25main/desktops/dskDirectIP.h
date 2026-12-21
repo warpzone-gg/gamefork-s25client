@@ -10,6 +10,7 @@ class dskDirectIP : public dskMenuBase
 {
 public:
     dskDirectIP();
+    bool Msg_PadCommand(unsigned slot, PadButton button) override;
 
 private:
     void msgButtonClick(unsigned ctrl_id) override;

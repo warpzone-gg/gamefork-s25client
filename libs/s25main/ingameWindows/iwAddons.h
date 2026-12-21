@@ -5,7 +5,7 @@
 #pragma once
 
 #include "IngameWindow.h"
-#include "addons/const_addons.h"
+#include "addons/AddonCategory.h"
 #include <map>
 #include <memory>
 #include <vector>
@@ -31,11 +31,15 @@ public:
     ~iwAddons() override;
 
     void close() override;
+    Window* SwitchPadTab(int direction) override;
 
 protected:
     void msgButtonClick(unsigned ctrl_id) override;
     void msgOptionGroupChange(unsigned ctrl_id, unsigned selection) override;
     void msgScrollChange(unsigned ctrl_id, unsigned short position) override;
+    void msgCheckboxChange(unsigned ctrl_id, bool checked) override;
+    void msgGroupCheckboxChange(unsigned group_id, unsigned ctrl_id, bool checked) override;
+    void msgGroupComboSelectItem(unsigned group_id, unsigned ctrl_id, unsigned selection) override;
     bool msgWheelUp(const MouseCoords& mc) override;
     bool msgWheelDown(const MouseCoords& mc) override;
 
@@ -47,7 +51,11 @@ private:
     std::vector<std::unique_ptr<AddonGui>> addonGuis_;
 
     /// Aktualisiert die Addons, die angezeigt werden sollen
-    void updateView(AddonGroup selection);
+    void updateView();
+    void RefreshFilter();
+    Window* OpenDropdown() const;
+    /// Accepted staged values, not the temporary selection of an open controller dropdown.
+    std::vector<unsigned> stagedStatuses_;
     bool isReadOnly(AddonId) const;
     void applyAddonStates(const std::map<unsigned, unsigned>& states);
 };

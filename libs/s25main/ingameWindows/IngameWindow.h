@@ -9,10 +9,14 @@
 #include "SnapOffset.h"
 #include "Window.h"
 #include "helpers/EnumArray.h"
+#include "input/PlayerBrief.h"
 #include "gameData/const_gui_ids.h"
 #include <array>
+#include <optional>
 #include <vector>
 
+class FocusPath;
+class PadRouter;
 class glArchivItem_Bitmap;
 struct MouseCoords;
 struct PersistentWindowSettings;
@@ -55,6 +59,13 @@ public:
     IngameWindow(unsigned id, const DrawPoint& pos, const Extent& size, std::string title,
                  glArchivItem_Bitmap* background, bool modal = false,
                  CloseBehavior closeBehavior = CloseBehavior::Regular, Window* parent = nullptr);
+    ~IngameWindow() override;
+
+    /// Opt-in modal routing before generic menu focus/Back handling. Ownership names a device,
+    /// since the router may move that device to another slot while the dialog stays open.
+    virtual std::optional<bool> AllowsMenuPadInput(PadDeviceId /*device*/) const { return std::nullopt; }
+    virtual bool HandleMenuPadButton(PadDeviceId /*device*/, PadButton /*button*/) { return false; }
+    virtual void ReconcileMenuPads(const PadRouter& /*router*/) {}
 
     /// Set background image
     void setBackground(glArchivItem_Bitmap* background) { this->background = background; }
@@ -99,11 +110,62 @@ public:
 
     GUI_ID getGUIID() const { return static_cast<GUI_ID>(Window::getID()); }
 
+    /// Nummer der ANSICHT, der dieses Fenster gehoert, oder SHARED_WINDOW_OWNER
+    /// (WindowManager.h) fuer Fenster, die dem Bildschirm gehoeren.
+    ///
+    /// Die Fensterkennung ist ab jetzt das PAAR (GUI_ID, Besitzer). getGUIID() behaelt seine
+    /// bisherige Bedeutung "Art des Fensters" - Settings, iwHelp und die bestehenden Tests
+    /// lesen sie unveraendert. Der Besitzer wird beim KONSTRUIEREN gestempelt, aus der offenen
+    /// Eingabeklammer (WindowManager::ScopedWindowOwner); deshalb steht er schon fest, bevor
+    /// toggleWindow/replaceWindow nach einem Vorgaenger suchen.
+    unsigned getOwner() const { return ownerIdx_; }
+    /// Nur fuer die wenigen Stellen, an denen der Besitzer NICHT aus der Klammer stammt.
+    void setOwner(unsigned ownerIdx) { ownerIdx_ = ownerIdx; }
+
     bool msgLeftDown(const MouseCoords&) override;
     bool msgLeftUp(const MouseCoords&) override;
     bool msgMiddleDown(const MouseCoords&) override;
     bool msgMiddleUp(const MouseCoords&) override;
     bool msgMouseMove(const MouseCoords&) override;
+
+    /// Fokusrahmen, die dieses Fenster ueber seine Controls zeichnen soll.
+    ///
+    /// Ein Rahmen gehoert dem SPIELER (PlayerView::GetFocus()), nicht dem Fenster - deshalb ist
+    /// es eine LISTE und kein einzelner Platz: solange die Fensterliste des WindowManagers
+    /// gemeinsam ist, koennen mehrere lokale Spieler gleichzeitig in demselben Fenster stehen.
+    /// Mit einem einzigen Platz ueberschriebe der zweite den Rahmen des ersten, und das
+    /// Abmelden des einen risse den des anderen mit weg (Befund B4).
+    /// Abgemeldet wird an derselben Stelle, an der auch PlayerView::actionwindow genullt wird
+    /// (dskGameInterface::msgWindowClosed).
+    /// Einzelspieler mit Maus: die Liste bleibt leer, es wird kein einziger Zeichenaufruf
+    /// zusaetzlich abgesetzt.
+    void AddFocusRing(FocusPath& focus, unsigned color);
+    void RemoveFocusRing(const FocusPath& focus);
+    /// Ist der Rahmen DIESES Fokus an diesem Fenster angemeldet?
+    bool HasFocusRing(const FocusPath& focus) const;
+    /// The colour this focus's ring is drawn in, if it is registered here.
+    std::optional<unsigned> GetFocusRingColor(const FocusPath& focus) const;
+    /// Wie viele lokale Spieler stehen gerade in diesem Fenster? Beobachtbar gemacht, weil an
+    /// dieser Zahl die LEBENSDAUER haengt: bleibt hier ein Eintrag stehen, waehrend der
+    /// zugehoerige FocusPath schon tot ist, greift ~IngameWindow auf freigegebenen Speicher zu.
+    unsigned GetNumFocusRings() const { return static_cast<unsigned>(focusRings_.size()); }
+    void msgPaintAfter() override;
+
+    /// KLARTEXT ZU EINEM FOKUSSIERTEN CONTROL DIESES FENSTERS - leer, wenn dieses Fenster keinen
+    /// hat.
+    ///
+    /// Der Grund, warum die Auskunft HIER haengt und nicht in brief::ForControl: die Bedeutung
+    /// eines Knopfes steht in seinem FENSTER. Ein ctrlButton mit der ID 4 in einer ctrlGroup ist
+    /// fuer sich genommen nichts; erst iwAction weiss, dass das "Geologen rufen" ist. Eine
+    /// Tabelle in PlayerBrief, die Fenster-, Reiter- und Knopfnummern aufzaehlte, waere eine
+    /// zweite Beschriftung neben der ersten und veraltete beim naechsten neuen Knopf still.
+    ///
+    /// Reine Anzeige: der Rueckgabewert wird gelesen und gezeichnet, sonst nichts. Diese Methode
+    /// darf keinen Zustand aendern und kein GameCommand erzeugen.
+    ///
+    /// Fuer Maus und Tastatur ist sie folgenlos - gerufen wird sie ausschliesslich aus
+    /// dskGameInterface::RefreshBrief, und das laeuft nur fuer Ansichten mit angestecktem Pad.
+    virtual brief::Brief GetPadBrief(const Window* focused) const;
 
 protected:
     void drawImpl() final;
@@ -142,6 +204,8 @@ private:
     /// Get bounds of given button
     Rect getButtonBounds(IwButton btn) const;
 
+    /// Siehe getOwner(). Gesetzt im Konstruktor aus der offenen Eingabeklammer.
+    unsigned ownerIdx_;
     bool isModal_;
     bool closeme;
     bool isPinned_;
@@ -151,4 +215,11 @@ private:
     helpers::EnumArray<ButtonState, IwButton> buttonStates_;
     PersistentWindowSettings* windowSettings_;
     DrawPoint restorePos_;
+    struct FocusRing
+    {
+        FocusPath* focus;
+        unsigned color;
+    };
+    /// Hoechstens so viele Eintraege, wie es lokale Spieler gibt (MAX_VIEWPORTS).
+    std::vector<FocusRing> focusRings_;
 };

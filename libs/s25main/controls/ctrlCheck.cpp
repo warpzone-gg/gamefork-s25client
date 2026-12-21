@@ -29,6 +29,16 @@ bool ctrlCheck::msgLeftDown(const MouseCoords& mc)
     return false;
 }
 
+bool ctrlCheck::Activate()
+{
+    if(!CanActivate())
+        return false;
+    // Exakt der Rumpf von msgLeftDown, nur ohne die Ortspruefung.
+    check = !check;
+    getParent()->msgCheckboxChange(getID(), check);
+    return true;
+}
+
 bool ctrlCheck::msgMouseMove(const MouseCoords& mc)
 {
     if(isMouseOver(mc.pos))

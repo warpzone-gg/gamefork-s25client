@@ -28,7 +28,7 @@ SoundManager::~SoundManager()
 
 void SoundManager::playNOSound(unsigned soundLstId, const noBase& obj, unsigned id, uint8_t volume)
 {
-    if(!SETTINGS.sound.effectsEnabled)
+    if(muted_ || !SETTINGS.sound.effectsEnabled)
         return;
 
     // Check how many times this sound is already played
@@ -68,6 +68,8 @@ void SoundManager::stopSounds(const noBase& obj)
 
 void SoundManager::playAnimalSound(unsigned soundLstId)
 {
+    if(muted_)
+        return;
     // Count how often this sound is already played and also remove finished ones
     unsigned numPlayedCt = 0;
     for(auto it = animalSounds.begin(); it != animalSounds.end();)
@@ -96,7 +98,7 @@ void SoundManager::playAnimalSound(unsigned soundLstId)
 
 void SoundManager::playBirdSounds(const unsigned treeCount)
 {
-    if(!SETTINGS.sound.effectsEnabled || !SETTINGS.sound.birdsEnabled)
+    if(muted_ || !SETTINGS.sound.effectsEnabled || !SETTINGS.sound.birdsEnabled)
         return;
 
     using namespace std::chrono;
@@ -125,7 +127,7 @@ void SoundManager::playOceanBrawling(const unsigned waterPercent)
 {
     RTTR_Assert(waterPercent <= 100u);
 
-    if(!SETTINGS.sound.effectsEnabled)
+    if(muted_ || !SETTINGS.sound.effectsEnabled)
         return;
 
     // Play ocean sound for at least 10% water

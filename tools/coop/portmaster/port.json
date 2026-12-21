@@ -1,0 +1,19 @@
+{
+  "version": 4,
+  "name": "s25coop.zip",
+  "items": ["The Settlers II Coop.sh", "s25coop"],
+  "items_opt": [],
+  "attr": {
+    "title": "The Settlers II: Coop",
+    "porter": ["Warpzone"],
+    "desc": "The Settlers II campaigns together, based on Return to the Roots: build, trade and fight with the original graphics, with full controller support.",
+    "inst": "Copy the folders DATA and GFX of your own The Settlers II Gold Edition into ports/s25coop/S2/.",
+    "genres": ["strategy"],
+    "image": null,
+    "rtr": true,
+    "exp": false,
+    "runtime": null,
+    "reqs": [],
+    "arch": ["aarch64"]
+  }
+}

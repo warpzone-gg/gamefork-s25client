@@ -4,14 +4,17 @@
 
 #pragma once
 
+#include "CampaignSettings.h"
 #include "DrawPoint.h"
 #include "driver/VideoInterface.h"
 #include "driver/VideoMode.h"
+#include "frontend/PlayerProfiles.h"
+#include "gameData/const_gui_ids.h"
 #include "s25util/ProxySettings.h"
 #include "s25util/Singleton.h"
+#include <boost/filesystem/path.hpp>
 #include <array>
 #include <cstdint>
-#include <gameData/const_gui_ids.h>
 #include <map>
 #include <optional>
 #include <string>
@@ -61,6 +64,16 @@ public:
     void load();
     void save();
 
+    /// Per-account save data (Warpzone, 2026-11-06): interface, addons and campaigns ("the game's own
+    /// options and progress") live in this file instead of CONFIG.INI; display, sound, drivers stay the
+    /// machine's. Empty = everything in CONFIG.INI (tests, builds without Warpzone).
+    void SetAccountFile(const boost::filesystem::path& file);
+    const boost::filesystem::path& GetAccountFile() const { return accountFile_; }
+    /// Read the account sections from the account file (defaults when it has none yet).
+    void LoadAccount();
+    /// Write the account sections to `file` (also used to hand old shared values to the first account).
+    bool SaveAccountTo(const boost::filesystem::path& file) const;
+
 protected:
     void loadDefaults();
     void loadIngameDefaults();
@@ -73,6 +86,10 @@ public:
     {
         SubmitDebugData submitDebugData;
         bool useUPNP, smartCursor, debugMode, showGFInfo;
+        /// s25coop: newest version whose changelog the player has seen (shown again after an update)
+        std::string coopChangelogSeen;
+        /// s25coop: Warpzone launcher settings taken last time ("key=value;..."), see warpzone/CommonSettings.h
+        std::string warpzoneApplied;
     } global;
 
     struct
@@ -83,6 +100,20 @@ public:
         bool vbo;
         bool sharedTextures;
         unsigned guiScale; ///< UI scaling in percent; 0 indicates automatic selection
+        /// First-run Deck automatic scale profile; stored settings, including false, win over detection.
+        bool steamDeckUi;
+        /// Fernsehmodus. Aus ohne Deck-Profil heisst: die Darstellung ist BIT-IDENTISCH zu der vor
+        /// dieser Aenderung - weder die empfohlene GUI-Skalierung noch der Startzoom noch die
+        /// Fensterklemme aendern sich. An heisst: die Bedienoberflaeche wird gegen eine logische
+        /// Leinwand von tv::UI_REFERENCE_HEIGHT Zeilen skaliert, die Karte startet auf einem
+        /// dazu passenden Zoom, und Fenster halten den Safe-Area-Rand ein.
+        bool tvMode;
+        /// Safe-Area-Rand je Seite in Prozent (0..tv::SAFE_AREA_PERCENT_MAX). Wirkt nur bei
+        /// eingeschaltetem Fernsehmodus.
+        unsigned tvSafeAreaPercent;
+        /// s25coop "Graphics: HD": sprites and textures smoothed at twice the resolution (ogl/hdUpscale.h).
+        /// Off = the original graphics, unchanged.
+        bool hdGraphics;
     } video;
 
     struct
@@ -129,6 +160,14 @@ public:
         MapScrollMode mapScrollMode;
         bool enableWindowPinning;
         unsigned windowSnapDistance;
+        /// Opt-in: controller Back opens the fixed side panel instead of the system menu ring.
+        bool controllerPanel;
+        /// How much on-screen help (in-game brief, menu footer): 0 = full, 1 = buttons only, 2 = off.
+        /// The default for every seat; a seat changes its own copy from the system ring.
+        unsigned helpLevel;
+        /// Title and home show a small running AI game behind the menu (frontend/MenuShell) instead of the still
+        /// picture
+        bool livingMenu;
     } interface;
 
     struct
@@ -150,11 +189,19 @@ public:
         std::map<unsigned, unsigned> configuration;
     } addons;
 
+    CampaignSettings campaigns;
+
+    /// Player profiles of the party page (name, colour, nation)
+    frontend::PlayerProfiles profiles;
+
     static const std::array<short, 13> SCREEN_REFRESH_RATES;
 
 private:
+    void LoadAccountDefaults();
+    boost::filesystem::path accountFile_;
+
     static const int VERSION;
-    static const std::array<std::string, 10> SECTION_NAMES;
+    static const std::array<std::string, 12> SECTION_NAMES;
 };
 
 #define SETTINGS Settings::inst()

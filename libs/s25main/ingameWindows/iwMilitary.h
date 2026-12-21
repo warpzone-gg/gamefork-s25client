@@ -13,6 +13,9 @@ class GameWorldViewer;
 /// Window for changing military settings, e.g. occupation distribution
 class iwMilitary final : public TransmitSettingsIgwAdapter
 {
+    /// Die Ansicht, zu der dieses Fenster gehoert. Ihre Spieler-Id sagt, WESSEN
+    /// Einstellungen hier angezeigt und gesendet werden.
+    const GameWorldViewer& gwv;
     GameCommandFactory& gcFactory;
 
 public:
@@ -24,6 +27,7 @@ private:
     void updateSettings() override;
     /// Send changed values to client, if any have changed
     void transmitSettings() override;
+    unsigned GetSettingsPlayer() const override;
 
     void msgProgressChange(unsigned ctrl_id, unsigned short position) override;
     void msgButtonClick(unsigned ctrl_id) override;

@@ -26,8 +26,23 @@ public:
     unsigned getCurrentTab() const { return tabs[tab_selection]; }
     /// Gibt Tab-Group zurück, über die die Steuerelemente der Tab angesprochen werden können
     ctrlGroup* getGroup(unsigned tabId);
+    /// Dasselbe lesend. Gebraucht vom Padpfad: iwAction::GetPadBrief ist const und muss einen
+    /// fokussierten Knopf seinem Reiter zuordnen koennen.
+    const ctrlGroup* getGroup(unsigned tabId) const;
     /// Gibt aktuell ausgewählte Tab-Gruppe zürck
     ctrlGroup* getCurrentGroup() { return getGroup(getCurrentTab()); }
+
+    /// Zahl der angelegten Reiter.
+    ///
+    /// Neu fuer den Padpfad: die Reiterkoepfe sind Fokusstationen (es sind ctrlButton mit den
+    /// IDs 0..n-1), und der Klartextkasten muss zu einem fokussierten Kopf sagen koennen, WELCHER
+    /// Reiter das ist. Ohne diese beiden Auskuenfte bliebe nur die ID des Knopfes, und die ist
+    /// die Position und nicht die Reiterkennung - die Zuordnung liegt allein in `tabs`.
+    /// Reine Lesezugriffe; am Verhalten fuer Maus und Tastatur aendert sich nichts.
+    unsigned short GetNumTabs() const { return tab_count; }
+    /// Die Kennung des Reiters an Position `nr` - dieselbe, die addTab bekommen hat und mit der
+    /// getGroup arbeitet.
+    unsigned GetTabIdAt(unsigned short nr) const { return tabs[nr]; }
 
     void msgGroupButtonClick(unsigned group_id, unsigned ctrl_id) override;
     void msgGroupEditEnter(unsigned group_id, unsigned ctrl_id) override;
@@ -47,6 +62,28 @@ public:
     void msgGroupTableLeftButton(unsigned group_id, unsigned ctrl_id,
                                  const std::optional<unsigned>& selection) override;
     void msgButtonClick(unsigned ctrl_id) override;
+    /// BEFUND P3: ein Klick auf den SCHON GEWAEHLTEN Reiterkopf laesst alles, wie es ist.
+    ///
+    /// setSelection setzt fuer nr == tab_selection Schritt fuer Schritt dieselben Werte noch
+    /// einmal: erst Red1, dann Green1 auf denselben Knopf; erst unsichtbar, dann sichtbar auf
+    /// dieselbe Gruppe; tab_selection bekommt seinen eigenen Wert. Nach aussen bleibt allein die
+    /// Meldung msgTabChange, und die traegt die Kennung des Reiters, der ohnehin schon offen
+    /// ist. GEMESSEN an den beiden einzigen Traegern eines ctrlTab im ganzen Baum: iwAction
+    /// rechnet daraus eine Fensterhoehe, also dieselbe wie vorher; iwDistribution ueberschreibt
+    /// msgTabChange gar nicht erst.
+    ///
+    /// Die Antwort gilt nur fuer die REITERKOEPFE. Es sind die Kinder mit den Kennungen
+    /// 0..tab_count-1 (addTab: addImageButton(tab_count, ...)); die Reitergruppen tragen die
+    /// Kennung tabs.size() + 1 + id und sind keine Knoepfe, ihre eigenen Knoepfe haben die
+    /// GRUPPE zum Elternteil und nicht diesen Reiter.
+    ///
+    /// WAS DAS FUER DEN MAUSSPIELER AENDERT: nichts. Der Mausklick laeuft ueber
+    /// ctrlButton::msgLeftUp und nicht ueber Activate(); diese Frage wird auf seinem Weg
+    /// nirgends gestellt.
+    bool WouldChildClickDoAnything(unsigned ctrlId) const override
+    {
+        return ctrlId < static_cast<unsigned>(tab_count) && ctrlId != static_cast<unsigned>(tab_selection);
+    }
     bool msgLeftDown(const MouseCoords& mc) override;
     bool msgLeftUp(const MouseCoords& mc) override;
     bool msgWheelUp(const MouseCoords& mc) override;

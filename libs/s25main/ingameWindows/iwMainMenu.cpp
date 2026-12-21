@@ -174,7 +174,9 @@ void iwMainMenu::msgButtonClick(const unsigned ctrl_id)
         break;
         case 13: // AI Debug
         {
-            if(auto* wnd = WINDOWMANAGER.findNonModalWindow(CGI_AI_DEBUG))
+            // Derselbe Besitzer wie dieses Fenster: das Debugfenster gehoert dem Spieler, der es
+            // aus SEINEM Hauptmenue geoeffnet hat.
+            if(auto* wnd = WINDOWMANAGER.findNonModalWindow(CGI_AI_DEBUG, getOwner()))
                 wnd->close();
             else if(gwv.getViewer().getPlayer().isHost)
             {

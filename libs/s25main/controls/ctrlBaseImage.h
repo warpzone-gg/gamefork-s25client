@@ -17,6 +17,10 @@ public:
 
     void setImage(ITexture* image) { img_ = image; }
     const ITexture* getImage() const { return img_; }
+    /// Dasselbe Bild, ohne const - gebraucht vom Kreismenue (Window::GetRingIcon), das es
+    /// zeichnen und dafuer ITexture::drawFull rufen muss. Der Zeiger liegt hier ohnehin
+    /// nicht-const; es ist derselbe, den setImage bekommen hat.
+    ITexture* GetImagePtr() const { return img_; }
     /// Changes the color filter used for drawing
     void setModulationColor(unsigned modulationColor) { modulationColor_ = modulationColor; }
     unsigned getModulationColor() const { return modulationColor_; }

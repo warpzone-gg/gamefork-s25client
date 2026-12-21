@@ -10,6 +10,7 @@
 #include "SerializedGameData.h"
 #include "Ware.h"
 #include "addons/const_addons.h"
+#include "factories/GameCommandFactory.h"
 #include "figures/nofBuildingWorker.h"
 #include "figures/nofPigbreeder.h"
 #include "helpers/EnumArray.h"
@@ -500,7 +501,13 @@ void nobUsual::SetProductionEnabled(const bool enabled)
     // Umstellen
     disableProduction = !enabled;
     // Wenn das von einem fremden Spieler umgestellt wurde (oder vom Replay), muss auch das visuelle umgestellt werden
-    if(GAMECLIENT.getPlayerId() != player || GAMECLIENT.isReplayModeOn())
+    // Der Vergleich mit getPlayerId() war der Test "gehoert das Gebaeude MIR?" - er kannte nur
+    // den Hauptspieler. Ein zusaetzlicher lokaler Spieler galt damit als fremd, und sein
+    // Anzeigewert wurde beim Ausfuehren des eigenen Kommandos ueberschrieben (sichtbar als
+    // Zurueckspringen des Schalters, solange noch ein Kommando unterwegs ist). Nur
+    // Anzeigezustand - die Felder werden nicht serialisiert, sondern beim Laden aus dem
+    // echten Wert abgeleitet. Ohne zusaetzliche lokale Spieler ist die Bedingung wortgleich.
+    if(!GAMECLIENT.IsLocalHumanPlayer(player) || GAMECLIENT.isReplayModeOn())
         disableProductionVirtual = disableProduction;
 
     if(disableProduction)
@@ -558,9 +565,21 @@ void nobUsual::onOutOfResources()
       player, std::make_unique<PostMsgWithBuilding>(getEvMgr().getCurrentGF(), error, PostCategory::Economy, *this));
     world->getNotifications().publish(BuildingNote(BuildingNote::NoRessources, player, getPos(), getBuildingType()));
 
-    if(GAMECLIENT.getPlayerId() == player && world->getGGS().isEnabled(AddonId::DEMOLISH_BLD_WO_RES))
+    // Ebenfalls ein zeitversetzt entstehender GameCommand - aber einer aus der SIMULATION, nicht
+    // aus einer Eingabe. Es gibt hier keinen "handelnden Spieler": Auftraggeber ist der
+    // Besitzer des Gebaeudes. Deshalb wird nicht geklammert, sondern gleich die Fabrik dieses
+    // Spielers benutzt; damit kann auch keine zufaellig offene fremde Klammer durchschlagen.
+    //
+    // Vorher stand hier GAMECLIENT.getPlayerId() == player. Das schloss die zusaetzlichen
+    // lokalen Spieler aus - ihre erschoepften Minen blieben stehen, waehrend die des
+    // Hauptspielers abgerissen wurden. In der Netzwerkpartie und im Einzelspieler ist
+    // GetGCFactory(player) != nullptr exakt gleichbedeutend mit dem alten Vergleich (nur der
+    // eigene Slot ist lokal), dort aendert sich also nichts. Im Replay gibt es keine Fabriken,
+    // und das Kommando wurde auch bisher schon von AddPlayerGC verworfen.
+    if(world->getGGS().isEnabled(AddonId::DEMOLISH_BLD_WO_RES))
     {
-        GAMECLIENT.DestroyBuilding(getPos());
+        if(auto* gcFactory = GAMECLIENT.GetGCFactory(player))
+            gcFactory->DestroyBuilding(getPos());
     }
 }
 

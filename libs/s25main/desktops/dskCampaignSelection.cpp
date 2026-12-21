@@ -14,8 +14,9 @@
 #include "controls/ctrlText.h"
 #include "controls/ctrlTimer.h"
 #include "dskCampaignMissionSelection.h"
-#include "dskSinglePlayer.h"
+#include "dskSelectMap.h"
 #include "files.h"
+#include "frontend/MenuRoutes.h"
 #include "helpers/Range.h"
 #include "helpers/format.hpp"
 #include "ingameWindows/iwMsgbox.h"
@@ -28,7 +29,7 @@
 #include "s25util/Log.h"
 #include <boost/filesystem/operations.hpp>
 #include <chrono>
-#include <set>
+#include <stdexcept>
 
 namespace bfs = boost::filesystem;
 using namespace std::chrono_literals;
@@ -43,7 +44,8 @@ enum
     ID_btBack,
     ID_Next,
     ID_TimerFillCampaignTable,
-    ID_MapSelection
+    ID_MapSelection,
+    ID_PreviewFallback
 };
 
 constexpr int startOffsetY = 20;
@@ -77,6 +79,11 @@ dskCampaignSelection::dskCampaignSelection(CreateServerInfo csi)
                                 {_("Difficulty"), 70, SRT::String},
                                 {"", 0, SRT::Default}});
 
+    addText(ID_PreviewFallback,
+            DrawPoint(secondColumnOffsetX + secondColumnExtentX / 2, getColumnOffsetY() + campaignImageExtentY / 2),
+            _("No preview available"), COLOR_YELLOW, FontStyle::CENTER | FontStyle::VCENTER, NormalFont)
+      ->setMaxWidth(secondColumnExtentX);
+
     const int previewTitleOffsetY = getColumnOffsetY() + campaignImageExtentY + padding;
     addText(ID_PreviewTitle, DrawPoint(640, previewTitleOffsetY), "", COLOR_YELLOW, FontStyle::CENTER, LargeFont);
 
@@ -96,6 +103,20 @@ dskCampaignSelection::dskCampaignSelection(CreateServerInfo csi)
 }
 
 dskCampaignSelection::~dskCampaignSelection() noexcept = default;
+
+bool dskCampaignSelection::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    msgButtonClick(ID_btBack);
+    return true;
+}
+
+Window* dskCampaignSelection::GetPadEntryCtrl(unsigned)
+{
+    auto* table = getCtrl<ctrlTable>(ID_Table);
+    return (table && table->CanFocus()) ? table : nullptr;
+}
 
 void dskCampaignSelection::msgTableChooseItem(const unsigned ctrl_id, const unsigned)
 {
@@ -137,14 +158,27 @@ void dskCampaignSelection::msgTableSelectItem(const unsigned ctrl_id, const std:
             mapSelection->setMissionsStatus(std::vector<MissionStatus>(campaign.getNumMaps(), {true, true}));
             mapSelection->setPreview(true);
         } else if(campaign.image)
-            campaignImage_ = LOADER.getImageN(ResourceId::fromPath(*campaign.image), 0);
-        else
+        {
+            // Resolve this campaign's file now: equal filename stems share a loader cache entry.
+            // A failed load must not reuse another campaign's cached picture.
             campaignImage_ = nullptr;
+            try
+            {
+                if(LOADER.loadFiles({*campaign.image}))
+                    campaignImage_ = LOADER.getImageN(ResourceId::fromPath(*campaign.image), 0);
+            } catch(const std::invalid_argument& e)
+            {
+                LOG.write(_("Failed to load campaign preview %1%: %2%\n")) % *campaign.image % e.what();
+            }
+        } else
+            campaignImage_ = nullptr;
+        getCtrl<ctrlText>(ID_PreviewFallback)->setVisible(!campaign.selectionMapData && !campaignImage_);
     }
 }
 
 void dskCampaignSelection::showCampaignInfo(const bool show)
 {
+    getCtrl<ctrlText>(ID_PreviewFallback)->setVisible(false);
     getCtrl<ctrlMultiline>(ID_PreviewDescription)->setVisible(show);
     getCtrl<ctrlText>(ID_PreviewTitle)->setVisible(show);
     if(!show)
@@ -153,15 +187,24 @@ void dskCampaignSelection::showCampaignInfo(const bool show)
 
 void dskCampaignSelection::showCampaignMissionSelectionScreen()
 {
-    const auto& campaign = campaigns_.at(getCtrl<ctrlTable>(ID_Table)->getSelection().value());
+    const auto selection = getCtrl<ctrlTable>(ID_Table)->getSelection();
+    // Next can be pressed before a row was chosen
+    if(!selection || *selection >= campaigns_.size())
+        return;
+    const auto& campaign = campaigns_[*selection];
     WINDOWMANAGER.switchTo(std::make_unique<dskCampaignMissionSelection>(csi_, campaign));
 }
 
 void dskCampaignSelection::msgButtonClick(unsigned ctrl_id)
 {
     if(ctrl_id == ID_btBack)
-        WINDOWMANAGER.switchTo(std::make_unique<dskSinglePlayer>());
-    else if(ctrl_id == ID_Next)
+    {
+        // s25coop: a network campaign came from the map selection of "Create game"
+        if(csi_.type == ServerType::Local)
+            WINDOWMANAGER.switchTo(frontend::SinglePlayerMenu());
+        else
+            WINDOWMANAGER.switchTo(std::make_unique<dskSelectMap>(csi_));
+    } else if(ctrl_id == ID_Next)
         showCampaignMissionSelectionScreen();
 }
 
@@ -169,13 +212,6 @@ void dskCampaignSelection::msgTimer(unsigned ctrl_id)
 {
     getCtrl<ctrlTimer>(ctrl_id)->stop();
     loadCampaigns();
-    std::set<std::string> resourcesToLoad;
-    for(const auto& campaign : campaigns_)
-    {
-        if(campaign.image)
-            resourcesToLoad.insert(*campaign.image);
-    }
-    LOADER.loadFiles({resourcesToLoad.begin(), resourcesToLoad.end()});
     fillCampaignsTable();
 }
 

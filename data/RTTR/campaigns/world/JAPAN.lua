@@ -58,3 +58,10 @@ function getAllowedChanges()
         ["aiPortrait"]  = false
     }
 end
+
+-------------------------------- mission events -------------------------------
+function onHumanWinner()
+    rttr:SetCampaignChapterCompleted("world", 8)
+    rttr:EnableCampaignChapter("world", 5) -- austra
+    rttr:EnableCampaignChapter("world", 6) -- nasia
+end

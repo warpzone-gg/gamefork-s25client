@@ -3,7 +3,6 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "dskSelectMap.h"
-#include "ListDir.h"
 #include "Loader.h"
 #include "RttrConfig.h"
 #include "RttrLobbyClient.hpp"
@@ -14,11 +13,13 @@
 #include "controls/ctrlPreviewMinimap.h"
 #include "controls/ctrlTable.h"
 #include "controls/ctrlText.h"
+#include "desktops/dskCampaignSelection.h"
 #include "desktops/dskDirectIP.h"
 #include "desktops/dskLAN.h"
 #include "desktops/dskLobby.h"
-#include "desktops/dskSinglePlayer.h"
 #include "files.h"
+#include "frontend/MapCatalog.h"
+#include "frontend/MenuRoutes.h"
 #include "helpers/containerUtils.h"
 #include "helpers/format.hpp"
 #include "helpers/toString.h"
@@ -47,6 +48,7 @@
 
 namespace bfs = boost::filesystem;
 constexpr unsigned ID_msgBoxError = 0;
+constexpr unsigned ID_btCampaign = 20;
 
 /**
  *  Konstruktor von @p dskSelectMap.
@@ -92,6 +94,13 @@ dskSelectMap::dskSelectMap(CreateServerInfo csi)
     addTextButton(6, DrawPoint(380, 530), Extent(150, 22), TextureColor::Green2, _("Random Map"), NormalFont);
     // random map settings
     addTextButton(7, DrawPoint(540, 530), Extent(40, 22), TextureColor::Green2, _("..."), NormalFont);
+    // s25coop: host a campaign mission; the others join the one campaign player as co-players
+    if(this->csi.type != ServerType::Local)
+    {
+        addTextButton(ID_btCampaign, DrawPoint(590, 445), Extent(200, 22), TextureColor::Green2,
+                      _("Campaign together..."), NormalFont,
+                      _("Play a campaign mission together: the others join your tribe as co-players"));
+    }
 
     ctrlOptionGroup* optiongroup = addOptionGroup(10, GroupSelectType::Check);
     Extent catBtSize = Extent(90, 22);
@@ -155,15 +164,11 @@ void dskSelectMap::msgOptionGroupChange(const unsigned /*ctrl_id*/, unsigned sel
 
     const size_t numFaultyMapsPrior = brokenMapPaths.size();
     const bfs::path mapPath = RTTRCONFIG.expandPath(ids[selection]);
-    fillTable(listDir(mapPath, "swd"));
-    fillTable(listDir(mapPath, "wld"));
-    // For own maps (WORLDS folder) also use the one in the installation folder as S2 does
+    std::vector<bfs::path> sources{mapPath};
+    // For own maps (WORLDS folder) also use the one in the installation folder as S2 does.
     if(mapPath.filename() == "WORLDS")
-    {
-        const bfs::path worldsPath = RTTRCONFIG.expandPath("WORLDS");
-        fillTable(listDir(worldsPath, "swd"));
-        fillTable(listDir(worldsPath, "wld"));
-    }
+        sources.push_back(RTTRCONFIG.expandPath("WORLDS"));
+    fillTable(frontend::ScanMaps(sources));
 
     if(brokenMapPaths.size() > numFaultyMapsPrior)
     {
@@ -244,10 +249,18 @@ void dskSelectMap::msgTableSelectItem(const unsigned ctrl_id, const std::optiona
     txtMapPath.setPos(DrawPoint(txtXPos, txtMapPath.getPos().y));
 }
 
+bool dskSelectMap::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    goBack();
+    return true;
+}
+
 void dskSelectMap::goBack() const
 {
     if(csi.type == ServerType::Local)
-        WINDOWMANAGER.switchTo(std::make_unique<dskSinglePlayer>());
+        WINDOWMANAGER.switchTo(frontend::SinglePlayerMenu());
     else if(csi.type == ServerType::LAN)
         WINDOWMANAGER.switchTo(std::make_unique<dskLAN>());
     else if(csi.type == ServerType::Lobby && LOBBYCLIENT.isLoggedIn())
@@ -260,6 +273,7 @@ void dskSelectMap::msgButtonClick(const unsigned ctrl_id)
 {
     switch(ctrl_id)
     {
+        case ID_btCampaign: WINDOWMANAGER.switchTo(std::make_unique<dskCampaignSelection>(csi)); break;
         case 3: // "Zurück"
         {
             goBack();
@@ -380,7 +394,7 @@ void dskSelectMap::msgMsgBoxResult(const unsigned msgbox_id, const MsgboxResult 
         else if(csi.type == ServerType::LAN)
             WINDOWMANAGER.switchTo(std::make_unique<dskLAN>());
         else
-            WINDOWMANAGER.switchTo(std::make_unique<dskSinglePlayer>());
+            WINDOWMANAGER.switchTo(frontend::SinglePlayerMenu());
     }
 }
 
@@ -415,38 +429,23 @@ void dskSelectMap::drawImpl()
     Desktop::drawImpl();
 }
 
-void dskSelectMap::fillTable(const std::vector<bfs::path>& files)
+void dskSelectMap::fillTable(const frontend::MapCatalog& catalog)
 {
     auto* table = getCtrl<ctrlTable>(1);
-
-    for(const bfs::path& filePath : files)
+    for(const auto& failure : catalog.failures)
     {
-        if(helpers::contains(brokenMapPaths, filePath))
+        if(helpers::contains(brokenMapPaths, failure.path))
             continue;
-        // Karteninformationen laden
-        libsiedler2::Archiv map;
-        if(int ec = libsiedler2::loader::loadMAP(filePath, map, true))
-        {
-            LOG.write(_("Failed to load map %1%: %2%\n")) % filePath % libsiedler2::getErrorString(ec);
-            brokenMapPaths.insert(filePath);
+        LOG.write(_("Failed to load map %1%: %2%\n")) % failure.path % failure.reason;
+        brokenMapPaths.insert(failure.path);
+    }
+    for(const auto& entry : catalog.entries)
+    {
+        if(helpers::contains(brokenMapPaths, entry.path))
             continue;
-        }
-
-        const libsiedler2::ArchivItem_Map_Header& header =
-          checkedCast<const libsiedler2::ArchivItem_Map*>(map[0])->getHeader();
-
-        const bfs::path luaFilepath = bfs::path(filePath).replace_extension("lua");
-        const bool hasLua = bfs::is_regular_file(luaFilepath);
-
-        // Und Zeilen vorbereiten
-        std::string players = (boost::format(_("%d Player")) % static_cast<unsigned>(header.getNumPlayers())).str();
-        std::string size = helpers::toString(header.getWidth()) + "x" + helpers::toString(header.getHeight());
-
-        std::string name = s25util::ansiToUTF8(header.getName());
-        if(hasLua)
-            name += " (*)";
-        std::string author = s25util::ansiToUTF8(header.getAuthor());
-
-        table->addRow({name, author, players, landscapeNames[header.getGfxSet()], size, filePath.string()});
+        const std::string players = (boost::format(_("%d Player")) % entry.players).str();
+        const std::string size = helpers::toString(entry.width) + "x" + helpers::toString(entry.height);
+        const std::string name = entry.name + (entry.hasScript ? " (*)" : "");
+        table->addRow({name, entry.author, players, landscapeNames[entry.landscape], size, entry.path.string()});
     }
 }

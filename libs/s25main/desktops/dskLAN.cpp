@@ -71,6 +71,14 @@ void dskLAN::msgPaintBefore()
     discovery.run();
 }
 
+bool dskLAN::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    msgButtonClick(ID_btBack);
+    return true;
+}
+
 void dskLAN::msgButtonClick(const unsigned ctrl_id)
 {
     switch(ctrl_id)

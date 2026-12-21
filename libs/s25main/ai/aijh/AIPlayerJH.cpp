@@ -187,6 +187,10 @@ AIPlayerJH::AIPlayerJH(const unsigned char playerId, const GameWorldBase& gwb, c
             attack_interval = 100;
             build_interval = 200;
             break;
+        case AI::Level::Strong:
+            attack_interval = 100;
+            build_interval = 200;
+            break;
         default: throw std::invalid_argument("Invalid AI level!");
     }
     // TODO: Maybe remove the AIEvents where possible and call the handler functions directly
@@ -1397,7 +1401,12 @@ void AIPlayerJH::milUpgradeOptim()
                 aii.SetCoinsAllowed(milBld->getPos(), true);
         } else if(milBld != upgradeBld) // not upgrade building
         {
-            if(!milBld->isGoldDisabled()) // deactivate gold for all other buildings
+            // Strong: front buildings train too, the soldiers who fight are the ones promoted
+            const bool trainHere =
+              level == AI::Level::Strong && milBld->getFrontierDistance() == FrontierDistance::Near;
+            if(trainHere && milBld->isGoldDisabled())
+                aii.SetCoinsAllowed(milBld->getPos(), true);
+            else if(!trainHere && !milBld->isGoldDisabled()) // deactivate gold for all other buildings
                 aii.SetCoinsAllowed(milBld->getPos(), false);
             // For dedicated inland buildings send out troops until 1 private is left, then cancel road
             // Connect frontier buildings to road system.
@@ -1503,6 +1512,9 @@ void AIPlayerJH::checkGranitMine()
     }
 }
 
+/// Strong AI: attack a military building only with at least this many times its troops' strength (hit points)
+constexpr unsigned STRONG_ATTACK_MARGIN = 2;
+
 void AIPlayerJH::tryToAttack()
 {
     unsigned hqOrHarborWithoutSoldiers = 0;
@@ -1553,6 +1565,16 @@ void AIPlayerJH::tryToAttack()
     std::shuffle(potentialTargets.begin() + hqOrHarborWithoutSoldiers, potentialTargets.end(),
                  AI::getRandomGenerator());
 
+    // Strong (s25coop, doc/ai/arena.md): not the first target that can be beaten, but the one where our soldiers
+    // outnumber the defenders most, and only with a clear margin
+    struct Candidate
+    {
+        unsigned attackers, defenders; // strength; integers keep every client's choice identical
+        MapPoint pos;
+        unsigned count;
+    };
+    std::vector<Candidate> candidates;
+
     // check for each potential attacking target the number of available attacking soldiers
     for(const nobBaseMilitary* target : potentialTargets)
     {
@@ -1587,9 +1609,42 @@ void AIPlayerJH::tryToAttack()
                 continue;
         }
 
+        if(level == AI::Level::Strong)
+        {
+            if(target->getGOT() != GO_Type::NobMilitary && !target->defendersAvailable())
+            {
+                // undefended headquarters or harbor: take it now
+                aii.Attack(dest, attackersCount, true);
+                return;
+            }
+            // A guarded headquarters/harbor: its garrison is not known here, so it ranks below every military
+            // building we can take with the margin (defenders = 0 marks it, see the sort)
+            unsigned defenders = 0;
+            if(target->getGOT() == GO_Type::NobMilitary)
+            {
+                const auto* enemyTarget = static_cast<const nobMilitary*>(target);
+                if(enemyTarget->getNumTroops() == 0)
+                    continue;
+                defenders = enemyTarget->getSoldiersStrength();
+                if(attackersStrength < STRONG_ATTACK_MARGIN * defenders)
+                    continue;
+            }
+            candidates.push_back({attackersStrength, defenders, dest, attackersCount});
+            continue;
+        }
+
         aii.Attack(dest, attackersCount, true);
         return;
     }
+    // Several attacks at once measured no better (doc/ai/arena.md)
+    std::stable_sort(candidates.begin(), candidates.end(),
+                     [](const Candidate& a, const Candidate& b) {
+                         if(a.defenders == 0 || b.defenders == 0)
+                             return b.defenders == 0 && a.defenders != 0;
+                         return a.attackers * b.defenders > b.attackers * a.defenders; // a's ratio is higher
+                     });
+    if(!candidates.empty())
+        aii.Attack(candidates.front().pos, candidates.front().count, true);
 }
 
 void AIPlayerJH::trySeaAttack()

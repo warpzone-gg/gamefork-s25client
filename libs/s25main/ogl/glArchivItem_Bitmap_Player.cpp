@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "glArchivItem_Bitmap_Player.h"
+#include "ogl/hdUpscale.h"
 #include "Loader.h"
 #include "Point.h"
 #include "drivers/VideoDriverWrapper.h"
@@ -128,5 +129,27 @@ void glArchivItem_Bitmap_Player::fillTexture()
 
     print(buffer, palette, 128, 0, 0, 0, 0, 0, 0, false);
     print(buffer, palette, 128, texSize.x / 2u, 0, 0, 0, 0, 0, true);
+    if(useHdScale() && hd::fitsTexture(texSize * 2u))
+    {
+        // s25coop HD: both halves scaled in step (decided on colour where set, else on the player mask)
+        // Only the picture: the padding up to the texture size must not count as its neighbour
+        const unsigned halfX = texSize.x / 2u;
+        const Extent size = getSize();
+        libsiedler2::PixelBufferBGRA key(size.x, size.y);
+        for(unsigned y = 0; y < size.y; ++y)
+            for(unsigned x = 0; x < size.x; ++x)
+            {
+                const auto clr = buffer.get(x, y);
+                key.set(x, y, clr.getAlpha() ? clr : buffer.get(x + halfX, y));
+            }
+        libsiedler2::PixelBufferBGRA hdBuffer(texSize.x * 2, texSize.y * 2);
+        hd::scale2x(buffer, Position(0, 0), key, Position(0, 0), size, hdBuffer, Position(0, 0));
+        hd::scale2x(buffer, Position(halfX, 0), key, Position(0, 0), size, hdBuffer, Position(halfX * 2, 0));
+        hd::bleedTransparent(hdBuffer, Position(0, 0), size * 2u);
+        hd::bleedTransparent(hdBuffer, Position(halfX * 2, 0), size * 2u);
+        glTexImage2D(GL_TEXTURE_2D, 0, iformat, hdBuffer.getWidth(), hdBuffer.getHeight(), 0, dformat,
+                     GL_UNSIGNED_BYTE, hdBuffer.getPixelPtr());
+        return;
+    }
     glTexImage2D(GL_TEXTURE_2D, 0, iformat, texSize.x, texSize.y, 0, dformat, GL_UNSIGNED_BYTE, buffer.getPixelPtr());
 }

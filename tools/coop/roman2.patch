@@ -1,0 +1,164 @@
+# Copyright (C) 2026 s25coop contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Our changes to the mission scripts of Roman Campaign II (tools/coop/fan-campaigns.sh applies them).
+diff -ru a/data/RTTR/campaigns/roman2/MISS210.lua b/data/RTTR/campaigns/roman2/MISS210.lua
+--- a/data/RTTR/campaigns/roman2/MISS210.lua
++++ b/data/RTTR/campaigns/roman2/MISS210.lua
+@@ -399,6 +399,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 0)
++        rttr:EnableCampaignChapter("roman2", 1)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+         
+     if(e == 98) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS211.lua b/data/RTTR/campaigns/roman2/MISS211.lua
+--- a/data/RTTR/campaigns/roman2/MISS211.lua
++++ b/data/RTTR/campaigns/roman2/MISS211.lua
+@@ -536,6 +536,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 1)
++        rttr:EnableCampaignChapter("roman2", 2)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+         
+     if(e == 98) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS212.lua b/data/RTTR/campaigns/roman2/MISS212.lua
+--- a/data/RTTR/campaigns/roman2/MISS212.lua
++++ b/data/RTTR/campaigns/roman2/MISS212.lua
+@@ -631,6 +631,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 2)
++        rttr:EnableCampaignChapter("roman2", 3)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+       
+     if(e == 1) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS213.lua b/data/RTTR/campaigns/roman2/MISS213.lua
+--- a/data/RTTR/campaigns/roman2/MISS213.lua
++++ b/data/RTTR/campaigns/roman2/MISS213.lua
+@@ -493,6 +493,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 3)
++        rttr:EnableCampaignChapter("roman2", 4)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+         
+     if(e == 1) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS214.lua b/data/RTTR/campaigns/roman2/MISS214.lua
+--- a/data/RTTR/campaigns/roman2/MISS214.lua
++++ b/data/RTTR/campaigns/roman2/MISS214.lua
+@@ -761,6 +761,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 4)
++        rttr:EnableCampaignChapter("roman2", 5)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+ 	
+     if(e == 1) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS215.lua b/data/RTTR/campaigns/roman2/MISS215.lua
+--- a/data/RTTR/campaigns/roman2/MISS215.lua
++++ b/data/RTTR/campaigns/roman2/MISS215.lua
+@@ -566,6 +566,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 5)
++        rttr:EnableCampaignChapter("roman2", 6)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+ 	
+     if(e == 1) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS216.lua b/data/RTTR/campaigns/roman2/MISS216.lua
+--- a/data/RTTR/campaigns/roman2/MISS216.lua
++++ b/data/RTTR/campaigns/roman2/MISS216.lua
+@@ -732,6 +732,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 6)
++        rttr:EnableCampaignChapter("roman2", 7)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+ 
+     if(e == 1) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS217.lua b/data/RTTR/campaigns/roman2/MISS217.lua
+--- a/data/RTTR/campaigns/roman2/MISS217.lua
++++ b/data/RTTR/campaigns/roman2/MISS217.lua
+@@ -706,6 +706,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 7)
++        rttr:EnableCampaignChapter("roman2", 8)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+ 
+     if(e == 1) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS218.lua b/data/RTTR/campaigns/roman2/MISS218.lua
+--- a/data/RTTR/campaigns/roman2/MISS218.lua
++++ b/data/RTTR/campaigns/roman2/MISS218.lua
+@@ -408,6 +408,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 8)
++        rttr:EnableCampaignChapter("roman2", 9)
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+ 
+     if(e == 1) then
+diff -ru a/data/RTTR/campaigns/roman2/MISS219.lua b/data/RTTR/campaigns/roman2/MISS219.lua
+--- a/data/RTTR/campaigns/roman2/MISS219.lua
++++ b/data/RTTR/campaigns/roman2/MISS219.lua
+@@ -345,6 +345,12 @@
+         return
+     end
+ 
++    -- s25coop: reaching the goal completes this chapter and unlocks the next
++    if(e == 99) then
++        rttr:SetCampaignChapterCompleted("roman2", 9)
++        rttr:SetCampaignCompleted("roman2")
++    end
++
+     -- call side effects for active events, check "eState[e] == 1" for multiple call events!
+ 
+     if(e == 1) then

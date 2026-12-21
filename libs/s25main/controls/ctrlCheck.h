@@ -32,6 +32,11 @@ public:
     bool msgLeftDown(const MouseCoords& mc) override;
     bool msgMouseMove(const MouseCoords& mc) override;
 
+    bool CanFocus() const override { return !readonly && isVisible(); }
+    bool Activate() override;
+    /// Dieselbe Vorbedingung, die Activate() prueft - siehe ctrlButton::CanActivate.
+    bool CanActivate() const override { return !readonly && isVisible() && getParent(); }
+
 protected:
     void drawImpl() override;
 

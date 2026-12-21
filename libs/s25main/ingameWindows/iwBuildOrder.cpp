@@ -33,7 +33,7 @@ iwBuildOrder::iwBuildOrder(const GameWorldViewer& gwv)
 {
     ctrlList* list = addList(0, DrawPoint(15, 60), Extent(150, 220), TextureColor::Grey, NormalFont);
 
-    fillBuildOrder(GAMECLIENT.visual_settings.build_order);
+    fillBuildOrder(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).build_order);
 
     for(const auto buildOrder : pendingBuildOrder)
         list->addItem(_(BUILDING_NAMES[buildOrder])); //-V807
@@ -51,12 +51,13 @@ iwBuildOrder::iwBuildOrder(const GameWorldViewer& gwv)
     // Bild der Auswahl
     addImage(5, DrawPoint(240, 150), LOADER.getBuildingTex(gwv.getPlayer().nation, pendingBuildOrder[0]));
 
-    ctrlComboBox* combo = addComboBox(6, DrawPoint(15, 30), Extent(290, 20), TextureColor::Grey, NormalFont, 100);
+    ctrlComboBox* combo = addComboBox(6, DrawPoint(15, 30), Extent(290, 20), TextureColor::Grey, NormalFont, 100,
+                                      GAMECLIENT.isReplayModeOn());
     combo->addItem(_("Sequence of given order"));   // "Reihenfolge der Auftraggebung"
     combo->addItem(_("After the following order")); // "Nach folgender Reihenfolge"
 
     // Eintrag in Combobox auswählen
-    useCustomBuildOrder = GAMECLIENT.visual_settings.useCustomBuildOrder;
+    useCustomBuildOrder = GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).useCustomBuildOrder;
     combo->setSelection(useCustomBuildOrder ? 1 : 0);
 
     // Standard
@@ -66,15 +67,20 @@ iwBuildOrder::iwBuildOrder(const GameWorldViewer& gwv)
     list->setSelection(0);
 }
 
+unsigned iwBuildOrder::GetSettingsPlayer() const
+{
+    return gwv.getPlayerId();
+}
+
 void iwBuildOrder::transmitSettings()
 {
     if(GAMECLIENT.isReplayModeOn())
         return;
     // Wurden Einstellungen geändert?
-    if(settings_changed)
+    if(HasPendingSettings())
     {
         // Einstellungen speichern
-        useCustomBuildOrder = getCtrl<ctrlComboBox>(6)->getSelection() != 0u;
+        // The open dropdown selection is a preview; its callback owns the committed mode.
         BuildOrders transmitPendingBuildOrder;
         unsigned int i = 0;
         for(; i < pendingBuildOrder.size(); i++)
@@ -102,17 +108,15 @@ void iwBuildOrder::transmitSettings()
 
         if(GAMECLIENT.ChangeBuildOrder(useCustomBuildOrder, transmitPendingBuildOrder))
         {
-            GAMECLIENT.visual_settings.build_order = transmitPendingBuildOrder;
-            GAMECLIENT.visual_settings.useCustomBuildOrder = useCustomBuildOrder;
-            settings_changed = false;
+            GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).build_order = transmitPendingBuildOrder;
+            GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).useCustomBuildOrder = useCustomBuildOrder;
+            OnSettingsTransmitted();
         }
     }
 }
 
 void iwBuildOrder::msgListSelectItem(const unsigned ctrl_id, const int selection)
 {
-    if(GAMECLIENT.isReplayModeOn())
-        return;
     switch(ctrl_id)
     {
         default: break;
@@ -128,10 +132,12 @@ void iwBuildOrder::msgListSelectItem(const unsigned ctrl_id, const int selection
 
 void iwBuildOrder::msgComboSelectItem(unsigned ctrl_id, unsigned selection)
 {
+    if(GAMECLIENT.isReplayModeOn())
+        return;
     if(ctrl_id == 6)
     {
         useCustomBuildOrder = selection != 0u;
-        settings_changed = true;
+        MarkSettingsChanged();
     }
 }
 
@@ -161,7 +167,7 @@ void iwBuildOrder::msgButtonClick(const unsigned ctrl_id)
                 list->swap(selection - 1, selection);
                 --selection;
             }
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
         case 2: // Hoch
@@ -171,7 +177,7 @@ void iwBuildOrder::msgButtonClick(const unsigned ctrl_id)
                 std::swap(pendingBuildOrder[selection - 1], pendingBuildOrder[selection]);
                 list->swap(selection - 1, selection);
             }
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
         case 3: // Runter
@@ -181,7 +187,7 @@ void iwBuildOrder::msgButtonClick(const unsigned ctrl_id)
                 std::swap(pendingBuildOrder[selection + 1], pendingBuildOrder[selection]);
                 list->swap(selection + 1, selection);
             }
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
         case 4: // Nach ganz unten
@@ -192,25 +198,25 @@ void iwBuildOrder::msgButtonClick(const unsigned ctrl_id)
                 list->swap(selection + 1, selection);
                 ++selection;
             }
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
         case 10: // Standardwerte
         {
             // Baureihenfolge vom Spieler kopieren
-            fillBuildOrder(GAMECLIENT.default_settings.build_order);
+            fillBuildOrder(GAMECLIENT.GetDefaultSettings(gwv.getPlayerId()).build_order);
 
             auto* list = getCtrl<ctrlList>(0);
             list->deleteAllItems();
 
             // Liste füllen
-            for(unsigned char i = 0; i < 31; ++i)
-                list->addItem(_(BUILDING_NAMES[pendingBuildOrder[i]]));
+            for(const auto building : pendingBuildOrder)
+                list->addItem(_(BUILDING_NAMES[building]));
             list->setSelection(0);
 
             getCtrl<ctrlImage>(5)->setImage(LOADER.getBuildingTex(gwv.getPlayer().nation, pendingBuildOrder[0]));
 
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
     }
@@ -219,12 +225,14 @@ void iwBuildOrder::msgButtonClick(const unsigned ctrl_id)
 void iwBuildOrder::updateSettings()
 {
     if(GAMECLIENT.isReplayModeOn())
-    {
-        gwv.getPlayer().fillVisualSettings(GAMECLIENT.visual_settings);
-        fillBuildOrder(GAMECLIENT.visual_settings.build_order);
-        useCustomBuildOrder = GAMECLIENT.visual_settings.useCustomBuildOrder;
-    }
+        gwv.getPlayer().fillVisualSettings(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()));
+    // Live too: another view on the same player may have just transmitted a new order.
+    fillBuildOrder(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).build_order);
+    useCustomBuildOrder = GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).useCustomBuildOrder;
     getCtrl<ctrlComboBox>(6)->setSelection(useCustomBuildOrder ? 1 : 0);
     for(unsigned char i = 0; i < pendingBuildOrder.size(); ++i)
         getCtrl<ctrlList>(0)->setItemText(i, _(BUILDING_NAMES[pendingBuildOrder[i]]));
+    const auto selection = getCtrl<ctrlList>(0)->getSelection();
+    if(selection)
+        getCtrl<ctrlImage>(5)->setImage(LOADER.getBuildingTex(gwv.getPlayer().nation, pendingBuildOrder[*selection]));
 }

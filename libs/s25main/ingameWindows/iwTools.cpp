@@ -84,13 +84,22 @@ void iwTools::addToolSettingSlider(unsigned id, GoodType ware)
         el->activateControls(false);
 }
 
+unsigned iwTools::GetSettingsPlayer() const
+{
+    return gwv.getPlayerId();
+}
+
 void iwTools::transmitSettings()
 {
     if(isReplay)
         return;
     // Wurden Einstellungen verändert?
-    settings_changed |= ordersChanged;
-    if(settings_changed)
+    // Rueckfallebene: eine reine Bestellaenderung ist ebenfalls eine offene Aenderung. Der
+    // Spielerbezug steht dann schon (msgButtonClick merkt ihn beim Setzen von ordersChanged),
+    // das hier ist nur die Verknuepfung der beiden Flags wie bisher.
+    if(ordersChanged)
+        MarkSettingsChanged();
+    if(HasPendingSettings())
     {
         // Einstellungen speichern
         ToolSettings newSettings;
@@ -111,7 +120,7 @@ void iwTools::transmitSettings()
 
         if(gcFactory.ChangeTools(newSettings, orderDelta))
         {
-            GAMECLIENT.visual_settings.tools_settings = newSettings;
+            GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).tools_settings = newSettings;
             if(ordersChanged)
             {
                 const GamePlayer& localPlayer = gwv.getPlayer();
@@ -119,8 +128,8 @@ void iwTools::transmitSettings()
                     localPlayer.changeToolOrderVisual(tool, pendingOrderChanges[tool]);
                 std::fill(pendingOrderChanges.begin(), pendingOrderChanges.end(), 0);
             }
-            settings_changed = false;
             ordersChanged = false;
+            OnSettingsTransmitted();
         }
     }
 }
@@ -153,7 +162,7 @@ void iwTools::msgPaintBefore()
 
 void iwTools::msgButtonClick(const unsigned ctrl_id)
 {
-    if(isReplay)
+    if(isReplay && ctrl_id != 12u)
         return;
     // qx:tools
     if(ctrl_id >= 100 && ctrl_id < (100 + 2 * helpers::NumEnumValues_v<Tool>))
@@ -175,6 +184,9 @@ void iwTools::msgButtonClick(const unsigned ctrl_id)
             ++curOrders;
         }
         ordersChanged = true;
+        // Zweites Vormerkflag desselben Fensters, gleiche Verzoegerung: der Spielerbezug muss
+        // auch hier JETZT festgehalten werden und nicht erst beim Senden.
+        MarkSettingsChanged();
         getCtrl<ctrlBaseText>(200 + rttr::enumCast(tool))->setText(helpers::toString(curOrders));
     } else
         switch(ctrl_id)
@@ -186,21 +198,27 @@ void iwTools::msgButtonClick(const unsigned ctrl_id)
                                              "The higher the value, the more likely this tool is to be produced.")));
                 break;
             case 13: // Standard
-                updateSettings(GAMECLIENT.default_settings.tools_settings);
-                settings_changed = true;
+                updateSettings(GAMECLIENT.GetDefaultSettings(gwv.getPlayerId()).tools_settings);
+                MarkSettingsChanged();
                 break;
             case 15: // Zero all
                 ToolSettings zero{};
                 updateSettings(zero);
-                settings_changed = true;
+                MarkSettingsChanged();
                 break;
         }
 }
 
 void iwTools::msgProgressChange(const unsigned /*ctrl_id*/, const unsigned short /*position*/)
 {
+    if(isReplay)
+    {
+        // Disabled buttons do not block pad, wheel or bar input: keep recorded values read-only.
+        updateSettings();
+        return;
+    }
     // Einstellungen wurden geändert
-    settings_changed = true;
+    MarkSettingsChanged();
 }
 
 void iwTools::updateSettings(const ToolSettings& tool_settings)
@@ -213,5 +231,7 @@ void iwTools::updateSettings(const ToolSettings& tool_settings)
 
 void iwTools::updateSettings()
 {
-    updateSettings(GAMECLIENT.visual_settings.tools_settings);
+    updateSettings(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).tools_settings);
+    // Orders another view on the same player transmitted changed the visual order counts.
+    shouldUpdateTexts = true;
 }

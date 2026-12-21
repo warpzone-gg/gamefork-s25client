@@ -18,6 +18,11 @@ public:
     /// liefert den GebäudeTyp des Icons.
     BuildingType getType() const { return type; }
 
+    /// Das Bild, mit dem dieses Gebaeude im Kreismenue steht - DASSELBE, das drawImpl zeichnet.
+    /// Es kann nullptr sein: LOADER.getNationIcon liest nationIcons_, und das fuellt allein
+    /// loadFilesAtGame. In einer Umgebung ohne Originaldaten steht dort nichts, und der Ring
+    /// faellt dann auf seinen Text zurueck.
+    ITexture* GetRingIcon() const override;
     /// Set callback for hover-state changes (called with true when hovered, false when not)
     void setOnHoverChanged(std::function<void(bool)> cb) { onHoverChanged_ = std::move(cb); }
 

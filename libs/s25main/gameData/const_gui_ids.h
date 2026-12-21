@@ -42,6 +42,10 @@ enum GUI_ID : unsigned
     CGI_MUSICPLAYER,
     CGI_OBSERVATION,
     CGI_OPTIONSWINDOW,
+    /// Das Systemmenue EINES Padspielers (iwPadSystemMenu). Bewusst NICHT in
+    /// Settings.cpp/persistentWindows: es erscheint am Zeiger seines Besitzers und darf sich
+    /// weder eine Position noch einen "war offen"-Zustand ueber Partien hinweg merken.
+    CGI_PADMENU,
     CGI_PLAYREPLAY,
     CGI_PLEASEWAIT,
     CGI_POSTOFFICE,
@@ -56,6 +60,16 @@ enum GUI_ID : unsigned
     CGI_TOOLS,
     CGI_TRANSPORT,
     CGI_VICTORY,
+    /// s25coop: what changed since the last update
+    CGI_CHANGELOG,
+    CGI_LOBBYPLAYERCARDS,
+    CGI_CONTROLLER_KEYBOARD,
+    /// s25coop: the warp menu (START/ESC in a game started by warp)
+    CGI_WARPMENU,
+    /// s25coop: a player's controller was unplugged during the game
+    CGI_PADLOST,
+    /// s25coop: a remote player left the running game (host decides: idle or the computer)
+    CGI_PLAYERLEFT,
     CGI_BUILDING, /// Building windows use this as the base ID and add a unique number for each building
     CGI_NEXT = CGI_BUILDING + MAX_MAP_SIZE * MAX_MAP_SIZE
 };

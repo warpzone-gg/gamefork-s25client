@@ -90,6 +90,7 @@ int LuaPlayerBase::getAILevel() const
         case AI::Level::Easy: return 1;
         case AI::Level::Medium: return 2;
         case AI::Level::Hard: return 3;
+        case AI::Level::Strong: return 4;
     }
     RTTR_Assert(false);
     return -1;

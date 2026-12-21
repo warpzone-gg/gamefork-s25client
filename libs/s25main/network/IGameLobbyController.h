@@ -5,9 +5,11 @@
 #pragma once
 
 #include "gameTypes/AIInfo.h"
+#include "gameTypes/GameSettingTypes.h"
 #include "gameTypes/Nation.h"
 #include "gameTypes/PlayerState.h"
 #include "gameTypes/TeamTypes.h"
+#include <optional>
 #include <string>
 
 class GameMessage;
@@ -27,6 +29,7 @@ public:
     virtual void setPortrait(unsigned playerIdx, unsigned portraitIndex) = 0;
     virtual void setColor(unsigned playerIdx, unsigned newColor) = 0;
     virtual void setTeam(unsigned playerIdx, Team newTeam) = 0;
+    virtual void SetStartWares(unsigned playerIdx, std::optional<StartWares> startWares) = 0;
     virtual void setNation(unsigned playerIdx, Nation newNation) = 0;
     virtual const GlobalGameSettings& getGGS() const = 0;
     virtual void changeGlobalGameSettings(const GlobalGameSettings& ggs) = 0;

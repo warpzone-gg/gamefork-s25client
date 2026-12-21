@@ -8,6 +8,8 @@
 #include "WindowManager.h"
 #include "desktops/Desktop.h"
 #include "drivers/VideoDriverWrapper.h"
+#include "frontend/MenuShell.h"
+#include "input/MenuPadInput.h"
 #include "ogl/glAllocator.h"
 #include <libsiedler2/libsiedler2.h>
 #include <rttr/test/LogAccessor.hpp>
@@ -41,6 +43,14 @@ void initGUITests()
     }
     // Don't try to play sounds
     SETTINGS.sound.effectsEnabled = false;
+    // Title and home keep their still picture: a living background would load a map and run AIs behind
+    // every menu test (testMenuShell.cpp switches it on where it is the subject)
+    SETTINGS.interface.livingMenu = false;
+    // Der Geraetebestand der Padnavigation lebt so lange wie der Prozess. Im Spiel ist das
+    // richtig - ein Pad ueberlebt jeden Bildschirmwechsel, und seit WindowManager::NotifyPadDevices
+    // auch jede Partie -, zwischen zwei Testfaellen ist es falsch: sonst faende ein Fall die
+    // Pads des vorigen vor. Derselbe Grund, aus dem hier auch der Desktop zurueckgesetzt wird.
+    WINDOWMANAGER.GetPadInput().reset();
     BOOST_TEST_CHECKPOINT("GUI test initialized");
 }
 
@@ -57,6 +67,7 @@ MockupVideoDriver* getVideoDriver()
 
 Fixture::~Fixture()
 {
+    frontend::MenuShell::StopRunning();
     if(!dynamic_cast<DummyDesktop*>(WINDOWMANAGER.getCurrentDesktop()) || WINDOWMANAGER.getTopMostWindow())
     {
         // Switch back to new, empty desktop to clean up active windows

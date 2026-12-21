@@ -38,6 +38,7 @@ enum
     NMS_PLAYER_READY,       // 1 status | 1 playerId, 1 status
     NMS_PLAYER_SWAP,        // 1 playerId1, 1 playerId2
     NMS_PLAYER_SWAP_CONFIRM,
+    NMS_PLAYER_START_WARES, // 1 playerId, 1 start goods (0 = game setting, else value + 1)
 
     NMS_MAP_NAME = 0x0301, // x mapname
     NMS_MAP_INFO,          // 0 | 4 parts, 4 ziplength, 4 length
@@ -56,7 +57,16 @@ enum
     NMS_REMOVE_LUA,
 
     NMS_GET_ASYNC_LOG = 0x0600,
-    NMS_ASYNC_LOG
+    NMS_ASYNC_LOG,
+
+    // s25coop: a connection that plays an existing player together with it (doc/coop/SharedPlayerSlot.md)
+    NMS_COOP_JOIN_MEMBER = 0x0701, // 1 player to join | 1 accepted player or 0xFF
+    NMS_COOP_MEMBERS,              // 1 members allowed, 4 count | count * (4 id, 1 leader, x name)
+    NMS_COOP_ALLOW_MEMBERS,        // 1 members allowed (host only)
+    NMS_COOP_KICK_MEMBER,          // 4 member id (host only)
+    NMS_COOP_REMOVED,              // 1 reason (server -> the member it removes)
+    NMS_COOP_TAKE_OVER,            // 1 player, x name of the member who plays it now, 1 is it you (server -> all)
+    NMS_COOP_VIEW                  // 4 source (0: the player's client, else member id), 2 x, 2 y (ROADMAP 13d)
 };
 
 /* Hinweise:

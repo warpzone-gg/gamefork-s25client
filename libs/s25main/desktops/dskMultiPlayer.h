@@ -11,6 +11,7 @@ class dskMultiPlayer : public dskMenuBase
 {
 public:
     dskMultiPlayer();
+    bool Msg_PadCommand(unsigned slot, PadButton button) override;
 
 private:
     void msgButtonClick(unsigned ctrl_id) override;

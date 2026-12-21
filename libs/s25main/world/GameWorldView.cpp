@@ -44,7 +44,7 @@
 #include <optional>
 
 GameWorldView::GameWorldView(const GameWorldViewer& gwv, const Position& pos, const Extent& size)
-    : gwv(gwv), origin_(pos), size_(size), selPt(0, 0), show_bq(SETTINGS.ingame.showBQ),
+    : gwv(gwv), origin_(pos), size_(size), selPt(0, 0), bqMode_(SETTINGS.ingame.showBQ ? BqMode::All : BqMode::Off),
       show_names(SETTINGS.ingame.showNames), show_productivity(SETTINGS.ingame.showProductivity),
       isBuildingRadiusEnabled_(getWorld().getGGS().isEnabled(AddonId::BUILDING_RADIUS)), offset(0, 0), lastOffset(0, 0),
       zoomFactor_(1.f), targetZoomFactor_(1.f), zoomSpeed_(0.f)
@@ -104,10 +104,29 @@ float GameWorldView::setZoomFactor(float zoomFactor, bool smoothTransition /* = 
     if(!smoothTransition)
     {
         zoomFactor_ = targetZoomFactor_;
+        // Eine noch laufende weiche Zoomfahrt anhalten. Ohne das schoebe setNextZoomFactor im
+        // naechsten Draw() mit der alten Geschwindigkeit weiter, obwohl das Ziel schon erreicht
+        // ist - beim Padzoom (jeden Frame ein Sprung auf ein neues Ziel) waere das ein Zittern.
+        zoomSpeed_ = 0.f;
         updateEffectiveZoomFactor();
         calcFxLx();
     }
     return targetZoomFactor_;
+}
+
+float GameWorldView::SetZoomFactorAt(const float zoomFactor, const Position& anchorViewPos)
+{
+    // Erst messen, wo der Anker JETZT in der Welt liegt ...
+    const Position before = viewPosToMap(anchorViewPos);
+    // ... dann sofort umschalten (kein smoothTransition: der Padtrigger liefert ohnehin jeden
+    // Frame einen kleinen Schritt, DAS ist hier die Weichzeichnung - und nur so ist der Anker
+    // ueberhaupt festzuhalten, weil eine laufende Animation ihn jeden Frame neu verschoebe) ...
+    const float result = setZoomFactor(zoomFactor, false);
+    // ... und den Unterschied in den Scrollstand schieben.
+    const Position after = viewPosToMap(anchorViewPos);
+    if(before != after)
+        moveBy(before - after);
+    return result;
 }
 
 float GameWorldView::getCurrentTargetZoomFactor() const
@@ -128,6 +147,65 @@ Position GameWorldView::viewPosToMap(Position pos) const
     return pos;
 }
 
+Position GameWorldView::MapPosToView(Position pos) const
+{
+    if(effectiveZoomFactor_ != 1.f) //-V550
+    {
+        PointF diff(size_.x - size_.x / effectiveZoomFactor_, size_.y - size_.y / effectiveZoomFactor_);
+        diff /= 2.f;
+        pos = Position((PointF(pos) - diff) * effectiveZoomFactor_);
+    }
+    return pos + origin_;
+}
+
+void GameWorldView::UpdateSelection()
+{
+    if(!cursorPos_)
+    {
+        selPt = MapPoint::invalid();
+        selPtOffset = Position(0, 0);
+        return;
+    }
+
+    // Genau die Umrechnung, die frueher in Draw() stand (origin_ abziehen, dann die
+    // Zoomkorrektur) - viewPosToMap macht beides.
+    const Position cursor = viewPosToMap(*cursorPos_);
+
+    const TerrainRenderer& terrainRenderer = gwv.getTerrainRenderer();
+    const auto& world = getWorld();
+    int shortestDistToCursor = 100000;
+    // Reihenfolge und Metrik bewusst identisch zur alten Schleife in Draw(): erste Fundstelle
+    // des Minimums gewinnt, damit sich der selektierte Punkt nicht veraendert.
+    for(const int y : helpers::range(firstPt.y, lastPt.y + 1))
+    {
+        for(const int x : helpers::range(firstPt.x, lastPt.x + 1))
+        {
+            Position curOffset;
+            const MapPoint curPt = terrainRenderer.convertCoords(Position(x, y), &curOffset);
+            const DrawPoint curPos = world.getNodePos(curPt) - offset + curOffset;
+
+            Position dist = cursor - curPos;
+            dist *= dist;
+            if(std::abs(dist.x) + std::abs(dist.y) < shortestDistToCursor)
+            {
+                selPt = curPt;
+                selPtOffset = curOffset;
+                shortestDistToCursor = std::abs(dist.x) + std::abs(dist.y);
+            }
+        }
+    }
+}
+
+Rect GameWorldView::GetScissorRect() const
+{
+    const auto windowSize = VIDEODRIVER.GetPhysicalWindowSize();
+    const auto& guiScale = VIDEODRIVER.getGuiScale();
+    const auto screenOrigin = guiScale.viewToScreen(origin_);
+    const auto screenSize = guiScale.viewToScreen(size_);
+    return Rect(screenOrigin.x, static_cast<int>(windowSize.height) - (screenOrigin.y + screenSize.y),
+                static_cast<unsigned>(screenSize.x), static_cast<unsigned>(screenSize.y));
+}
+
 struct ObjectBetweenLines
 {
     noBase& obj;
@@ -139,15 +217,14 @@ void GameWorldView::draw(const RoadBuildState& rb, const MapPoint selected, bool
 {
     setNextZoomFactor();
 
-    const auto windowSize = VIDEODRIVER.getWindowSize();
-    const auto& guiScale = VIDEODRIVER.getGuiScale();
-    const auto screenOrigin = guiScale.viewToScreen(origin_);
-    const auto screenSize = guiScale.viewToScreen(size_);
-    glScissor(screenOrigin.x, windowSize.height - (screenOrigin.y + screenSize.y), screenSize.x, screenSize.y);
+    // Der selektierte Punkt kommt aus dem Zeiger DIESER Ansicht und wird ohne jeden GL-Aufruf
+    // berechnet. Frueher stand hier VIDEODRIVER.getMousePos() - eine globale Abfrage, die bei
+    // mehreren Ansichten allen dieselbe Auswahl gegeben haette.
+    UpdateSelection();
 
-    int shortestDistToMouse = 100000;
-    Position mousePos = VIDEODRIVER.getMousePos();
-    mousePos -= Position(origin_);
+    const auto scissor = GetScissorRect();
+    glScissor(scissor.left, scissor.top, scissor.getSize().x, scissor.getSize().y);
+
     if(effectiveZoomFactor_ != 1.f) //-V550
     {
         glMatrixMode(GL_PROJECTION);
@@ -157,8 +234,6 @@ void GameWorldView::draw(const RoadBuildState& rb, const MapPoint selected, bool
         PointF diff(size_.x - size_.x / effectiveZoomFactor_, size_.y - size_.y / effectiveZoomFactor_);
         diff = diff / 2.f;
         glTranslatef(-diff.x, -diff.y, 0.f);
-        // Also adjust mouse
-        mousePos = Position(PointF(mousePos) / effectiveZoomFactor_ + diff);
         glMatrixMode(GL_MODELVIEW);
     }
 
@@ -185,15 +260,6 @@ void GameWorldView::draw(const RoadBuildState& rb, const MapPoint selected, bool
             const MapPoint curPt = terrainRenderer.convertCoords(Position(x, y), &curOffset);
             const DrawPoint curPos = world.getNodePos(curPt) - offset + curOffset;
 
-            Position mouseDist = mousePos - curPos;
-            mouseDist *= mouseDist;
-            if(std::abs(mouseDist.x) + std::abs(mouseDist.y) < shortestDistToMouse)
-            {
-                selPt = curPt;
-                selPtOffset = curOffset;
-                shortestDistToMouse = std::abs(mouseDist.x) + std::abs(mouseDist.y);
-            }
-
             const Visibility visibility = gwv.getVisibility(curPt);
 
             drawBoundaryStone(curPt, curPos, visibility);
@@ -204,8 +270,11 @@ void GameWorldView::draw(const RoadBuildState& rb, const MapPoint selected, bool
                 drawMovingFiguresFromBelow(terrainRenderer, Position(x, y), objsBetweenRows);
                 drawFigures(curPt, curPos, objsBetweenRows);
 
-                if(show_bq)
-                    drawConstructionAid(curPt, curPos);
+                // OHNE BEDINGUNG - die Entscheidung steckt IN drawConstructionAid
+                // (ShouldDrawConstructionAid). Eine Bedingung hier waere eine zweite Abschrift
+                // derselben Regel, und der Nachweis, der den Zeichner misst, liefe an ihr
+                // vorbei. Dieselbe Linie wie EmitRing und EmitBriefLines (Befund N7).
+                drawConstructionAid(curPt, curPos);
                 if(resourceRevealMode != Cheats::ResourceRevealMode::Nothing)
                     drawResource(curPt, curPos, resourceRevealMode);
             } else if(visibility == Visibility::FogOfWar)
@@ -252,6 +321,7 @@ void GameWorldView::draw(const RoadBuildState& rb, const MapPoint selected, bool
     }
     glPopMatrix();
 
+    const auto windowSize = VIDEODRIVER.GetPhysicalWindowSize();
     glScissor(0, 0, windowSize.width, windowSize.height);
 }
 
@@ -525,8 +595,28 @@ constexpr auto getBqImgs()
     return imgs;
 }
 
+bool GameWorldView::ShouldDrawConstructionAid(const MapPoint& pt) const
+{
+    switch(GetBqMode())
+    {
+        case BqMode::Off: return false;
+        // GENAU EIN Knoten: der, auf den der Zeiger DIESER Ansicht zeigt. selPt kommt aus
+        // UpdateSelection, das Draw() als erstes ruft - es ist also im selben Bild aktuell, und
+        // vier Spieler haben vier davon.
+        //
+        // Ohne Zeiger ist selPt MapPoint::Invalid(); dann trifft kein einziger Knoten, und die
+        // Ansicht zeigt in dieser Stufe gar nichts. Das ist richtig so: die Stufe heisst "nur
+        // am Zeiger", und wo keiner ist, ist auch nichts zu zeigen.
+        case BqMode::Cursor: return pt == selPt;
+        case BqMode::All: return true;
+    }
+    return false;
+}
+
 void GameWorldView::drawConstructionAid(const MapPoint& pt, const DrawPoint& curPos)
 {
+    if(!ShouldDrawConstructionAid(pt))
+        return;
     BuildingQuality bq = gwv.getBQ(pt);
     if(bq != BuildingQuality::Nothing)
     {
@@ -635,8 +725,46 @@ void GameWorldView::drawResource(const MapPoint& pt, DrawPoint curPos, const Che
 
 void GameWorldView::toggleShowBQ()
 {
-    show_bq = !show_bq;
+    // Gegen den SICHTBAREN Zustand gekippt, nicht gegen das gespeicherte Feld: sieht der Mensch
+    // die Bauhilfe (weil sie erzwungen ist) und drueckt auf "aus", muss sie ausgehen. Der Zwang
+    // faellt dabei weg - ein ausdruecklicher Wille schlaegt eine Bequemlichkeitsvorgabe.
+    SetBqMode(IsShowingBQ() ? BqMode::Off : BqMode::All);
+}
+
+void GameWorldView::CycleBqMode()
+{
+    // Gegen den SICHTBAREN Zustand gekippt, aus demselben Grund wie oben.
+    switch(GetBqMode())
+    {
+        case BqMode::Off: SetBqMode(BqMode::Cursor); break;
+        case BqMode::Cursor: SetBqMode(BqMode::All); break;
+        case BqMode::All: SetBqMode(BqMode::Off); break;
+    }
+}
+
+void GameWorldView::SetBqMode(const BqMode mode)
+{
+    bqMode_ = mode;
+    forcedBqMode_ = BqMode::Off;
+    // Ein ausdrueckliches "aus" bleibt stehen, bis derselbe Mensch wieder etwas anderes sagt -
+    // siehe die Begruendung an bqExplicitlyOff_.
+    bqExplicitlyOff_ = (mode == BqMode::Off);
     saveIngameSettingsValues();
+    onHudSettingsChanged();
+}
+
+void GameWorldView::ForceShowBQ()
+{
+    // Der Wille des Menschen schlaegt die Bequemlichkeitsvorgabe. Ohne diese Zeile ist der
+    // Bauhilfe-Schalter im Ring wirkungslos, sobald der Spieler das naechste Mal A auf Bauland
+    // drueckt - und das ist die haeufigste Handlung des Spiels.
+    if(bqExplicitlyOff_ || forcedBqMode_ != BqMode::Off)
+        return;
+    // CURSOR UND NICHT ALL - das ist der eigentliche Fix des Befundes. Die Begruendung steht
+    // ausfuehrlich an BqMode: der Klartextkasten, den Phase 9 danebengestellt hat, beschreibt
+    // genau diesen einen Knoten.
+    forcedBqMode_ = BqMode::Cursor;
+    // BEWUSST OHNE saveIngameSettingsValues() - siehe die Begruendung an der Deklaration.
     onHudSettingsChanged();
 }
 
@@ -666,7 +794,12 @@ void GameWorldView::toggleShowNamesAndProductivity()
 
 void GameWorldView::copyHudSettingsTo(GameWorldView& other, bool copyBQ) const
 {
-    other.show_bq = (copyBQ ? show_bq : false);
+    // Beide Bauhilfe-Felder gehen denselben Weg, sonst koennte der Zwang ueber eine Kopie in
+    // eine Ansicht sickern, deren saveIngameSettingsValues ihn dann doch in die ini schriebe.
+    // Der einzige Aufrufer (iwObservate) uebergibt copyBQ == false, dort ist beides aus.
+    other.bqMode_ = (copyBQ ? bqMode_ : BqMode::Off);
+    other.forcedBqMode_ = (copyBQ ? forcedBqMode_ : BqMode::Off);
+    other.bqExplicitlyOff_ = (copyBQ ? bqExplicitlyOff_ : false);
     other.show_names = show_names;
     other.show_productivity = show_productivity;
 }
@@ -894,13 +1027,27 @@ void GameWorldView::calcFxLx()
 void GameWorldView::resize(const Extent& newSize)
 {
     size_ = newSize;
+    // effectiveZoomFactor_ haengt an VIDEODRIVER.getGuiScale() (updateEffectiveZoomFactor unten).
+    // Resize ist der einzige Weg, auf dem eine geaenderte GuiScale bei der Ansicht ankommt
+    // (VideoDriver::setGuiScalePercent -> windowResized -> Desktop::msgScreenResize -> Resize),
+    // sonst rechnete calcFxLx danach mit einem veralteten Faktor weiter, bis der Zoom das naechste
+    // Mal verstellt wird - setNextZoomFactor kehrt bei unveraendertem Ziel sofort zurueck.
+    updateEffectiveZoomFactor();
     calcFxLx();
 }
 
 void GameWorldView::saveIngameSettingsValues() const
 {
+    // BEFUND K3 der Welle 14: SETTINGS ist EINE Datei fuer ALLE Sitzplaetze. Wer sie nicht
+    // besitzt, schreibt sie auch nicht - die ausfuehrliche Begruendung steht an
+    // persistsHudSettings_. Die Sperre sitzt HIER und nicht bei den vier Umschaltern: sonst
+    // gaebe es sie viermal, und der fuenfte Umschalter haette sie vergessen.
+    if(!persistsHudSettings_)
+        return;
     auto& ingameSettings = SETTINGS.ingame;
-    ingameSettings.showBQ = show_bq;
+    // Die ini kennt nur Ja/Nein. `Cursor` und `All` gehen beide als "ja" hinein und kommen
+    // beim naechsten Start beide als `All` zurueck - siehe die Begruendung an bqMode_.
+    ingameSettings.showBQ = (bqMode_ != BqMode::Off);
     ingameSettings.showNames = show_names;
     ingameSettings.showProductivity = show_productivity;
 }

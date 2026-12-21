@@ -54,6 +54,10 @@ struct LuaSettingsTestsFixture : public LuaBaseFixture, public IGameLobbyControl
     }
     void setColor(unsigned playerIdx, unsigned newColor) override { getJoinPlayer(playerIdx).color = newColor; }
     void setTeam(unsigned playerIdx, Team newTeam) override { getJoinPlayer(playerIdx).team = newTeam; }
+    void SetStartWares(unsigned playerIdx, std::optional<StartWares> startWares) override
+    {
+        getJoinPlayer(playerIdx).startWares = startWares;
+    }
     void setNation(unsigned playerIdx, Nation newNation) override { getJoinPlayer(playerIdx).nation = newNation; }
 
     LuaSettingsTestsFixture() : lua(*this, localGameState)
@@ -324,6 +328,10 @@ BOOST_AUTO_TEST_CASE(PlayerSettings)
     executeLua("player:SetTeam(TM_TEAM2)");
     BOOST_TEST_REQUIRE(players[0].team == Team::Team2);
 
+    BOOST_TEST_REQUIRE(!players[0].startWares);
+    executeLua("player:SetStartWares(SWR_MINIMAL)");
+    BOOST_TEST_REQUIRE((players[0].startWares == StartWares::Minimal));
+
     executeLua("player:SetName(\"Foo\")");
     BOOST_TEST(isLuaEqual("player:GetName()", "'Foo'"));
 
@@ -367,8 +375,10 @@ BOOST_AUTO_TEST_CASE(PlayerSettings)
     BOOST_TEST_REQUIRE(players[0].ps == PlayerState::AI);
     BOOST_TEST_REQUIRE(players[0].aiInfo.type == AI::Type::Default);
     BOOST_TEST_REQUIRE(players[0].aiInfo.level == AI::Level::Hard);
+    executeLua("player:SetAI(4)"); // s25coop: Strong
+    BOOST_TEST_REQUIRE(players[0].aiInfo.level == AI::Level::Strong);
     // Invalid lvl
-    BOOST_REQUIRE_THROW(executeLua("player:SetAI(4)"), std::exception);
+    BOOST_REQUIRE_THROW(executeLua("player:SetAI(5)"), std::exception);
     RTTR_REQUIRE_LOG_CONTAINS("Invalid AI", false);
 }
 

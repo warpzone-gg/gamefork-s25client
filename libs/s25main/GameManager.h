@@ -33,6 +33,7 @@ public:
     unsigned getAverageGFPS() { return gfCounter_.getCurFrameRate(); }
 
 private:
+    void DrawWarpStatus();
     bool showSplashscreen();
 
     Log& log_;

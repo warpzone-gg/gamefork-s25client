@@ -24,6 +24,8 @@ public:
     bool msgLeftUp(const MouseCoords& mc) override;
     bool msgRightUp(const MouseCoords& mc) override;
     bool msgKeyDown(const KeyEvent& ke) override;
+    bool Msg_PadCommand(unsigned slot, PadButton button) override;
+    bool WantsPadInput() const override { return true; }
     void msgTimer(unsigned timerId) override;
     void drawImpl() override;
     void msgButtonClick(unsigned ctrl_id) override;
@@ -76,6 +78,7 @@ private:
     };
 
     std::vector<Bob> bobs;
+    bool drawBobs_ = false;
 
     ctrlTimer* pageTimer;
     Timer bobSpawnTimer;

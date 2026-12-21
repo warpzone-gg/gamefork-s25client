@@ -53,6 +53,9 @@ void iwMinimap::resize(const Extent& newSize)
     IngameWindow::resize(newSize);
     auto* im = getCtrl<ctrlIngameMinimap>(0);
 
+    // removeBoundingBox clears the padding; every zoom must start with the same
+    // inset as a newly opened map or its scale and window size depend on zoom history.
+    im->setPadding(Extent::all(WINDOW_MAP_SPACE));
     im->resize(newSize - contentOffset - contentOffsetEnd);
 
     // Control kürzen in der Höhe

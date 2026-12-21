@@ -43,6 +43,9 @@ protected:
     virtual void fillTexture() = 0;
     /// Calculate the actual texture size
     virtual Extent calcTextureSize() const = 0;
+    /// s25coop HD: whether this texture is uploaded smoothed at twice its size.
+    /// False for textures that are updated pixel by pixel after creation.
+    virtual bool useHdScale() const;
     /// Returns the currently set texture or 0 if none created
     unsigned getTexNoCreate() const { return texture; }
 };

@@ -58,6 +58,9 @@ public:
     unsigned getTexture() const { return texture; }
 
     void generateTexture();
+    /// s25coop HD: move the texture coordinates half a texel inwards, so linear filtering never
+    /// samples a neighbour in the atlas (or the other half of a player bitmap)
+    void insetTexCoords(const PointF& halfTexel);
     void drawFull(const Position& dstPos, unsigned color = 0xFFFFFFFF) override { draw(dstPos, color); }
     void draw(Rect dstArea, Rect srcArea, unsigned color = 0xFFFFFFFF) override;
     void drawRect(Rect dstArea, Rect srcArea, unsigned color = 0xFFFFFFFF, unsigned player_color = 0);
@@ -67,6 +70,8 @@ public:
     void drawPercent(DrawPoint drawPt, unsigned percent, unsigned color = 0xFFFFFFFF, unsigned player_color = 0);
     /// Draw the bitmap(s) to the specified buffer at the position starting at bufOffset (must be positive)
     void drawTo(libsiedler2::PixelBufferBGRA& buffer, const Extent& bufOffset = Extent(0, 0)) const;
+    /// Like drawTo, but scaled by `scale` (1 or 2, see hd::textureScale) with bufOffset in target pixels
+    void drawScaledTo(libsiedler2::PixelBufferBGRA& buffer, const Extent& bufOffset, unsigned scale) const;
 
     void add(libsiedler2::baseArchivItem_Bitmap* bmp);
     void add(std::unique_ptr<libsiedler2::baseArchivItem_Bitmap> bmp);

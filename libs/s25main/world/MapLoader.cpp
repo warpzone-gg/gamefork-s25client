@@ -21,10 +21,12 @@
 #include "random/Random.h"
 #include "world/World.h"
 #include "nodeObjs/noAnimal.h"
+#include "nodeObjs/noBase.h"
 #include "nodeObjs/noEnvObject.h"
 #include "nodeObjs/noGranite.h"
 #include "nodeObjs/noStaticObject.h"
 #include "nodeObjs/noTree.h"
+#include "gameTypes/Direction.h"
 #include "gameTypes/ShipDirection.h"
 #include "gameData/MaxPlayers.h"
 #include "gameData/TerrainDesc.h"
@@ -35,6 +37,7 @@
 #include "s25util/Log.h"
 #include <boost/filesystem/operations.hpp>
 #include <algorithm>
+#include <array>
 #include <map>
 #include <queue>
 
@@ -83,6 +86,85 @@ bool MapLoader::load(const boost::filesystem::path& mapFilePath)
 
     if(!load(map, world_.getGGS().exploration))
         return false;
+    numMapPositions_ = hqPositions_.size();
+    if(!extraStartPositions_.empty())
+    {
+        // Slot header + i starts at the i-th appended position, `slot = n` ones at map slot n (ROADMAP 13g). A spot that cannot hold an HQ stays invalid: the
+        // load then fails like for a map slot without a start position (with the reason in the log).
+        hqPositions_.resize(map.getHeader().getNumPlayers(), MapPoint::invalid());
+        numMapPositions_ = hqPositions_.size();
+        coopMapSlots_.clear();
+        for(const coop::StartPosition& entry : extraStartPositions_)
+        {
+            const MapPoint pt = entry.pt;
+            unsigned slot;
+            if(entry.slot)
+            {
+                // A slot of the map that has no start position of its own
+                slot = *entry.slot;
+                if(slot >= numMapPositions_ || hqPositions_[slot].isValid())
+                {
+                    LOG.write("Co-op start position for slot %1% ignored: not a map slot without a start\n") % slot;
+                    continue;
+                }
+            } else
+            {
+                if(hqPositions_.size() >= MAX_PLAYERS)
+                    continue;
+                hqPositions_.push_back(MapPoint::invalid());
+                slot = static_cast<unsigned>(hqPositions_.size() - 1);
+            }
+            // A slot nobody plays keeps the map as it is (no clearing; placeHQs skips it)
+            if(slot < world_.getNumPlayers() && !world_.getPlayer(slot).isUsed())
+                continue;
+            if(entry.slot)
+                coopMapSlots_.push_back(slot);
+            if(pt.x >= world_.getWidth() || pt.y >= world_.getHeight())
+            {
+                LOG.write("Co-op start position %1% (%2%,%3%) is outside the map\n") % slot % pt.x % pt.y;
+                continue;
+            }
+            // Not on or right next to another start position (the HQs are placed only after this)
+            if(std::any_of(hqPositions_.begin(), hqPositions_.end(),
+                           [this, pt](MapPoint other) { return other.isValid() && world_.calcDistance(other, pt) < 3; }))
+            {
+                LOG.write("Co-op start position %1% (%2%,%3%) is too close to another one\n") % slot % pt.x % pt.y;
+                continue;
+            }
+            // A spot the map never meant for an HQ: trees, stones and the like under it and its flag are cleared,
+            // but only once all of it is free of buildings
+            const std::array<MapPoint, 5> footprint = {
+              {pt, world_.getNeighbour(pt, Direction::West), world_.getNeighbour(pt, Direction::NorthWest),
+               world_.getNeighbour(pt, Direction::NorthEast), world_.getNeighbour(pt, Direction::SouthEast)}};
+            const auto clearable = [this](MapPoint node) {
+                const noBase* obj = world_.getNO(node);
+                if(!obj)
+                    return true;
+                switch(obj->getType())
+                {
+                    case NodalObjectType::Nothing:
+                    case NodalObjectType::Granite:
+                    case NodalObjectType::Tree:
+                    case NodalObjectType::Grainfield:
+                    case NodalObjectType::Grapefield:
+                    case NodalObjectType::Environment:
+                    case NodalObjectType::Object: return true;
+                    default: return false;
+                }
+            };
+            if(!std::all_of(footprint.begin(), footprint.end(), clearable))
+            {
+                LOG.write("Co-op start position %1% (%2%,%3%) is on a building\n") % slot % pt.x % pt.y;
+                continue;
+            }
+            for(const MapPoint node : footprint)
+            {
+                if(world_.getNO(node))
+                    world_.destroyNO(node, false);
+            }
+            hqPositions_[slot] = pt;
+        }
+    }
     if(!placeHQs())
         return false;
 
@@ -104,7 +186,22 @@ bool MapLoader::placeHQs(bool addStartWares)
 {
     std::vector<MapPoint> hqPositions = hqPositions_;
     if(world_.getGGS().randomStartPosition)
-        RANDOM_SHUFFLE2(hqPositions, 0);
+    {
+        // Co-op extra positions (ROADMAP 13g) stay with their slots: only the map's own ones are shuffled
+        // (and map slots a co-op script gave a start of its own)
+        std::vector<size_t> ownIdx;
+        for(size_t i = 0; i < std::min(hqPositions.size(), numMapPositions_); ++i)
+        {
+            if(!helpers::contains(coopMapSlots_, static_cast<unsigned>(i)))
+                ownIdx.push_back(i);
+        }
+        std::vector<MapPoint> own;
+        for(const size_t i : ownIdx)
+            own.push_back(hqPositions[i]);
+        RANDOM_SHUFFLE2(own, 0);
+        for(size_t j = 0; j < ownIdx.size(); ++j)
+            hqPositions[ownIdx[j]] = own[j];
+    }
     return placeHQs(world_, hqPositions, addStartWares);
 }
 

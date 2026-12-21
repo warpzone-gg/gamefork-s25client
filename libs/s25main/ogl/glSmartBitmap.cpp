@@ -7,6 +7,7 @@
 #include "drivers/VideoDriverWrapper.h"
 #include "helpers/mathFuncs.h"
 #include "ogl/glBitmapItem.h"
+#include "ogl/hdUpscale.h"
 #include "libsiedler2/ArchivItem_Bitmap.h"
 #include "libsiedler2/ArchivItem_Bitmap_Player.h"
 #include "libsiedler2/PixelBufferBGRA.h"
@@ -194,6 +195,39 @@ void glSmartBitmap::drawTo(libsiedler2::PixelBufferBGRA& buffer, const Extent& b
     }
 }
 
+void glSmartBitmap::drawScaledTo(libsiedler2::PixelBufferBGRA& buffer, const Extent& bufOffset, unsigned scale) const
+{
+    if(scale <= 1)
+    {
+        drawTo(buffer, bufOffset);
+        return;
+    }
+    RTTR_Assert(scale == 2);
+    const Extent reqSize = getRequiredTexSize();
+    libsiedler2::PixelBufferBGRA tmp(reqSize.x, reqSize.y);
+    drawTo(tmp);
+    const Position dst(bufOffset);
+    if(!hasPlayer)
+    {
+        hd::scale2x(tmp, Position(0, 0), size_, buffer, dst);
+        hd::bleedTransparent(buffer, dst, size_ * 2u);
+        return;
+    }
+    // Colour and player-colour halves are scaled in step, decided on the combined picture
+    libsiedler2::PixelBufferBGRA key(size_.x, size_.y);
+    for(unsigned y = 0; y < size_.y; ++y)
+        for(unsigned x = 0; x < size_.x; ++x)
+        {
+            const auto clr = tmp.get(x, y);
+            key.set(x, y, clr.getAlpha() ? clr : tmp.get(x + size_.x, y));
+        }
+    const Position dstPlayer = dst + Position(size_.x * 2, 0);
+    hd::scale2x(tmp, Position(0, 0), key, Position(0, 0), size_, buffer, dst);
+    hd::scale2x(tmp, Position(size_.x, 0), key, Position(0, 0), size_, buffer, dstPlayer);
+    hd::bleedTransparent(buffer, dst, size_ * 2u);
+    hd::bleedTransparent(buffer, dstPlayer, size_ * 2u);
+}
+
 void glSmartBitmap::generateTexture()
 {
     if(items.empty())
@@ -207,15 +241,19 @@ void glSmartBitmap::generateTexture()
             return;
     }
 
-    const Extent bufSize = VIDEODRIVER.calcPreferredTextureSize(getRequiredTexSize());
+    unsigned scale = hd::textureScale();
+    if(scale > 1 && !hd::fitsTexture(VIDEODRIVER.calcPreferredTextureSize(getRequiredTexSize() * scale)))
+        scale = 1;
+    const Extent bufSize = VIDEODRIVER.calcPreferredTextureSize(getRequiredTexSize() * scale);
 
     libsiedler2::PixelBufferBGRA buffer(bufSize.x, bufSize.y);
-    drawTo(buffer);
+    drawScaledTo(buffer, Extent(0, 0), scale);
 
     VIDEODRIVER.bindTexture(texture);
 
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    const GLint filter = scale > 1 ? GL_LINEAR : GL_NEAREST;
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
 
     glTexImage2D(GL_TEXTURE_2D, 0, GL_RGBA, bufSize.x, bufSize.y, 0, GL_BGRA, GL_UNSIGNED_BYTE, buffer.getPixelPtr());
 
@@ -224,7 +262,7 @@ void glSmartBitmap::generateTexture()
      * 1--2/5--6
      **/
     texCoords[0] = PointF::all(0);
-    texCoords[2] = PointF(getRequiredTexSize()) / PointF(bufSize);
+    texCoords[2] = PointF(getRequiredTexSize() * scale) / PointF(bufSize);
     if(hasPlayer)
     {
         texCoords[6] = texCoords[2];
@@ -237,6 +275,28 @@ void glSmartBitmap::generateTexture()
         texCoords[4] = texCoords[3];
         texCoords[5] = texCoords[2];
         texCoords[7] = PointF(texCoords[6].x, texCoords[4].y);
+    }
+    if(scale > 1)
+        insetTexCoords(PointF(0.5f / bufSize.x, 0.5f / bufSize.y));
+}
+
+void glSmartBitmap::insetTexCoords(const PointF& halfTexel)
+{
+    //  0--3/4--7
+    //  |   |   |
+    //  1--2/5--6
+    const PointF colorTL = texCoords[0] + halfTexel, colorBR = texCoords[2] - halfTexel;
+    texCoords[0] = colorTL;
+    texCoords[1] = PointF(colorTL.x, colorBR.y);
+    texCoords[2] = colorBR;
+    texCoords[3] = PointF(colorBR.x, colorTL.y);
+    if(hasPlayer)
+    {
+        const PointF playerTL = texCoords[4] + halfTexel, playerBR = texCoords[6] - halfTexel;
+        texCoords[4] = playerTL;
+        texCoords[5] = PointF(playerTL.x, playerBR.y);
+        texCoords[6] = playerBR;
+        texCoords[7] = PointF(playerBR.x, playerTL.y);
     }
 }
 

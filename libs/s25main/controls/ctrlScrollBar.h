@@ -5,6 +5,7 @@
 #pragma once
 
 #include "Window.h"
+#include <optional>
 struct MouseCoords;
 
 class ctrlScrollBar final : public Window
@@ -26,6 +27,24 @@ public:
     bool msgLeftDown(const MouseCoords& mc) override;
     bool msgMouseMove(const MouseCoords& mc) override;
     void msgButtonClick(unsigned ctrl_id) override;
+
+    /// Fokusnavigation: senkrechte Werteachse, waagerecht wandert der Fokus weiter.
+    bool CanFocus() const override { return isVisible() && scroll_range > pagesize; }
+    std::optional<ValueRange> GetValueRange() const override
+    {
+        return ValueRange{scroll_pos, static_cast<unsigned>(scroll_range > pagesize ? scroll_range - pagesize : 0),
+                          ValueAxis::Vertical};
+    }
+    /// Bewusst Scroll() und nicht setScrollPos(): letzteres meldet NICHT nach oben, die
+    /// angehaengte Liste wuerde nicht mitkommen.
+    bool SetValue(unsigned value) override
+    {
+        scroll(static_cast<int>(value) - static_cast<int>(scroll_pos));
+        return true;
+    }
+    /// Senkrecht verbraucht, waagerecht nicht - dort wandert der Fokus weiter.
+    bool CanStepValue(const Position& dir) const override { return dir.y != 0; }
+    void DoStepValue(const Position& dir) override { scroll(dir.y); }
 
 protected:
     void drawImpl() override;

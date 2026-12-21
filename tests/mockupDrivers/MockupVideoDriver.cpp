@@ -39,6 +39,8 @@ bool MockupVideoDriver::createScreen(const std::string&, const VideoMode newSize
 
 bool MockupVideoDriver::resizeScreen(const VideoMode newSize, DisplayMode displayMode)
 {
+    if(rejectResize_)
+        return false;
     setNewSize(newSize, Extent(newSize.width, newSize.height));
     displayMode_ = displayMode;
     return true;

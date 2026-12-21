@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "glArchivItem_BitmapBase.h"
+#include "ogl/hdUpscale.h"
 #include "Loader.h"
 #include "drivers/VideoDriverWrapper.h"
 #include <glad/glad.h>
@@ -84,6 +85,7 @@ void glArchivItem_BitmapBase::generateTexture()
 
     VIDEODRIVER.bindTexture(texture);
 
+    // s25coop HD keeps the filter here: terrain triangles would show seams with linear filtering
     GLint filter = interpolateTexture_ ? GL_NEAREST : GL_LINEAR;
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, filter);
     glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, filter);
@@ -94,4 +96,9 @@ void glArchivItem_BitmapBase::generateTexture()
 int glArchivItem_BitmapBase::getInternalFormat() const
 {
     return GL_RGBA;
+}
+
+bool glArchivItem_BitmapBase::useHdScale() const
+{
+    return hd::textureScale() > 1;
 }

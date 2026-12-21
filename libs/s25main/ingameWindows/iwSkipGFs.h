@@ -17,6 +17,7 @@ private:
     GameWorldView& gwv;
 
     void skipGFs(unsigned edtCtrlId);
+    void JumpTo(unsigned targetGF);
 
     void msgButtonClick(unsigned ctrlId) override;
     void msgEditEnter(unsigned ctrlId) override;

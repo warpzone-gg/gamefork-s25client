@@ -41,10 +41,14 @@ class SoundManager
     Clock::time_point minNextBirdSound;
     /// Play ids of the ambient sounds
     EffectPlayId oceanPlayId, birdPlayId;
+    /// No sound at all (the living menu background plays under the menu music)
+    bool muted_ = false;
 
 public:
     SoundManager();
     ~SoundManager();
+
+    void SetMuted(bool muted) { muted_ = muted; }
 
     /// Play a sound for a node object
     void playNOSound(unsigned soundLstId, const noBase& obj, unsigned id, uint8_t volume = 255);

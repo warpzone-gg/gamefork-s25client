@@ -33,6 +33,7 @@ private:
     void updateSettings() override;
     /// Sendet veränderte Einstellungen (an den Client), falls sie verändert wurden
     void transmitSettings() override;
+    unsigned GetSettingsPlayer() const override;
 
     void msgGroupProgressChange(unsigned group_id, unsigned ctrl_id, unsigned short position) override;
     void msgButtonClick(unsigned ctrl_id) override;

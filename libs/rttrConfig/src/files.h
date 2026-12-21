@@ -43,8 +43,8 @@ namespace folders {
     constexpr auto music = "<RTTR_RTTR>/MUSIC";
     constexpr auto playlists = "<RTTR_USERDATA>/playlists";
     constexpr auto addonPresets = "<RTTR_USERDATA>/PRESETS";
-    constexpr auto replays = "<RTTR_USERDATA>/REPLAYS";
-    constexpr auto save = "<RTTR_USERDATA>/SAVE";
+    constexpr auto replays = "<RTTR_ACCOUNT>/REPLAYS"; // per Warpzone account (RTTR_ACCOUNT)
+    constexpr auto save = "<RTTR_ACCOUNT>/SAVE";
     constexpr auto screenshots = "<RTTR_USERDATA>/screenshots";
     constexpr auto sng = "<RTTR_RTTR>/MUSIC/SNG"; // downloaded background music files
     constexpr auto texte = "<RTTR_RTTR>/texte";

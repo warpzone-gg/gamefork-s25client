@@ -33,6 +33,14 @@ dskDirectIP::dskDirectIP()
     addImage(ID_imgLogo, DrawPoint(20, 20), LOADER.getImageN("logo", 0));
 }
 
+bool dskDirectIP::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    msgButtonClick(ID_btBack);
+    return true;
+}
+
 void dskDirectIP::msgButtonClick(const unsigned ctrl_id)
 {
     switch(ctrl_id)

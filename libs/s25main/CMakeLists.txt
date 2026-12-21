@@ -18,14 +18,17 @@ AddDirectory(ai/aijh)
 AddDirectory(animation)
 AddDirectory(buildings)
 AddDirectory(controls)
+AddDirectory(coop)
 AddDirectory(desktops)
 AddDirectory(drivers)
 AddDirectory(factories)
 AddDirectory(figures)
+AddDirectory(frontend)
 AddDirectory(gameData)
 AddDirectory(gameTypes)
 AddDirectory(helpers)
 AddDirectory(ingameWindows)
+AddDirectory(input)
 AddDirectory(lua)
 AddDirectory(mapGenerator)
 AddDirectory(network)
@@ -36,6 +39,7 @@ AddDirectory(pathfinding)
 AddDirectory(postSystem)
 AddDirectory(random)
 AddDirectory(resources)
+AddDirectory(warpzone)
 AddDirectory(world)
 file(GLOB SOURCES_OTHER CONFIGURE_DEPENDS *.cpp *.h)
 source_group(other FILES ${SOURCES_OTHER})
@@ -62,7 +66,7 @@ target_link_libraries(s25Main PUBLIC
     glad
     driver
     Boost::filesystem Boost::disable_autolinking
-    PRIVATE BZip2::BZip2 Boost::iostreams Boost::locale Boost::nowide samplerate_cpp
+    PRIVATE BZip2::BZip2 Boost::iostreams Boost::locale Boost::nowide samplerate_cpp smacker
 )
 
 if(WIN32 OR CYGWIN)
@@ -90,6 +94,25 @@ endif()
 
 if(CMAKE_SYSTEM_NAME STREQUAL "Linux")
     target_link_libraries(s25Main PUBLIC ${CMAKE_DL_LIBS}) # For dynamic driver loading (DriverWrapper)
+endif()
+
+
+# Warpzone rooms (ROADMAP W1-W3): the pinned static libwarpzone package (lib/libwarpzone.a, include/warpzone.h,
+# NATIVE_LIBS.txt) of the Warpzone platform release. Empty: built without Warpzone (the bridge is a no-op).
+set(RTTR_WARPZONE_DIR "" CACHE PATH "libwarpzone package directory; empty = without Warpzone rooms")
+if(RTTR_WARPZONE_DIR)
+    if(NOT EXISTS "${RTTR_WARPZONE_DIR}/include/warpzone.h" OR NOT EXISTS "${RTTR_WARPZONE_DIR}/lib/libwarpzone.a")
+        message(FATAL_ERROR "RTTR_WARPZONE_DIR=${RTTR_WARPZONE_DIR} holds no libwarpzone package")
+    endif()
+    add_library(rttr_warpzone STATIC IMPORTED)
+    set_target_properties(rttr_warpzone PROPERTIES IMPORTED_LOCATION "${RTTR_WARPZONE_DIR}/lib/libwarpzone.a"
+                                                   INTERFACE_INCLUDE_DIRECTORIES "${RTTR_WARPZONE_DIR}/include")
+    file(STRINGS "${RTTR_WARPZONE_DIR}/NATIVE_LIBS.txt" wzNativeLine REGEX "native-static-libs:")
+    string(REGEX REPLACE ".*native-static-libs:" "" wzNativeLine "${wzNativeLine}")
+    separate_arguments(wzNativeLibs UNIX_COMMAND "${wzNativeLine}")
+    target_link_libraries(s25Main PUBLIC rttr_warpzone ${wzNativeLibs})
+    target_compile_definitions(s25Main PUBLIC RTTR_WITH_WARPZONE)
+    message(STATUS "Warpzone rooms: ${RTTR_WARPZONE_DIR}")
 endif()
 
 include(EnableWarnings)

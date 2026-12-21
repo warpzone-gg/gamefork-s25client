@@ -32,8 +32,8 @@ enum
 iwObservate::iwObservate(GameWorldView& gwv, const MapPoint selectedPt)
     : IngameWindow(CGI_OBSERVATION, IngameWindow::posAtMouse, smallWndSize, _("Observation window"), nullptr, false,
                    CloseBehavior::NoRightClick),
-      parentView(gwv),
-      view(new GameWorldView(gwv.getViewer(), Position(getDrawPos() * DrawPoint(10, 15)), getSize() - Extent::all(20))),
+      parentView(gwv), view(std::make_unique<GameWorldView>(gwv.getViewer(), Position(getDrawPos() * DrawPoint(10, 15)),
+                                                            getSize() - Extent::all(20))),
       selectedPt(selectedPt), lastWindowPos(Point<unsigned short>::invalid()), isScrolling(false), zoomLvl(0),
       followMovableId(0)
 {
@@ -64,6 +64,8 @@ iwObservate::iwObservate(GameWorldView& gwv, const MapPoint selectedPt)
     using namespace std::chrono_literals;
     addTimer(ID_tmrUpdateFollow, 1s)->stop();
 }
+
+iwObservate::~iwObservate() = default;
 
 void iwObservate::msgButtonClick(const unsigned ctrl_id)
 {

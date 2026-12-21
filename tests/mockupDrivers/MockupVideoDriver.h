@@ -5,6 +5,7 @@
 #pragma once
 
 #include "driver/VideoDriver.h"
+#include <map>
 
 class MockupVideoDriver : public VideoDriver
 {
@@ -30,8 +31,28 @@ public:
     using VideoDriver::setNewSize;
     bool isTouchEvent() const override;
 
+    /// Genau die Naht, an der der echte Treiber seine SDL-Ereignisse herausreicht
+    /// (IVideoDriver::FetchPadEvents). Ein Test fuellt padEvents_ und der Produktivcode holt sie
+    /// mit demselben Aufruf ab wie vom SDL2-Treiber - ohne SDL, ohne DLL, ohne Hardware.
+    void FetchPadEvents(std::vector<PadEvent>& out) override
+    {
+        out = padEvents_;
+        padEvents_.clear();
+    }
+    /// Was der echte Treiber aus SDL geholt haette
+    std::vector<PadEvent> padEvents_;
+
+    /// Keys held for GetCharKeyState; a character not listed answers -1 ("cannot tell").
+    int GetCharKeyState(char32_t c) const override
+    {
+        const auto it = keyStates_.find(c);
+        return it == keyStates_.end() ? -1 : it->second;
+    }
+    std::map<char32_t, int> keyStates_;
+
     KeyEvent modKeyState_;
     unsigned long tickCount_;
     unsigned numTfinger_;
     std::vector<VideoMode> video_modes_;
+    bool rejectResize_ = false;
 };

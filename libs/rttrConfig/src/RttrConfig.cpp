@@ -105,6 +105,9 @@ boost::filesystem::path RttrConfig::expandPath(const std::string& path) const
         auto it = pathMappings.find(entry);
         if(it == pathMappings.end())
             throw std::runtime_error("Invalid <RTTR_X> placeholder found!");
+        // An empty ACCOUNT mapping (no Warpzone account scope) is whatever USERDATA is at the time.
+        if(entry == "ACCOUNT" && it->second.empty())
+            it = pathMappings.find("USERDATA");
         outPath = bfs::path(it->second) / path.substr(endPos + 1);
     } else
         outPath = path;
@@ -133,12 +136,48 @@ bool RttrConfig::init()
     pathMappings["BIN"] = getEnvOverride("BIN", RTTR_BINDIR);
     pathMappings["EXTRA_BIN"] = getEnvOverride("EXTRA_BIN", RTTR_EXTRA_BINDIR);
     pathMappings["DATA"] = getEnvOverride("DATA", RTTR_DATADIR);
-    pathMappings["GAME"] = getEnvOverride("GAME", RTTR_GAMEDIR);
+    pathMappings["GAME"] = getGameDir(RTTR_GAMEDIR);
     pathMappings["LIB"] = getEnvOverride("LIB", RTTR_LIBDIR);
     pathMappings["DRIVER"] = getEnvOverride("DRIVER", RTTR_DRIVERDIR);
     pathMappings["RTTR"] = getEnvOverride("RTTR", RTTR_DATADIR "/RTTR");
     pathMappings["USERDATA"] = getEnvOverride("USERDATA", RTTR_USERDATADIR);
+    // Savegames and replays of the player: the user data folder, or the Warpzone account's save folder once the
+    // game knows who plays (warpzone::accounts::OpenSaveScope overrides it). Empty = follow USERDATA.
+    pathMappings["ACCOUNT"].clear();
     return true;
+}
+
+namespace {
+bool hasS2Files(const bfs::path& dir)
+{
+    boost::system::error_code ec;
+    return bfs::is_directory(dir / "DATA", ec) && bfs::is_directory(dir / "GFX", ec);
+}
+} // namespace
+
+bfs::path RttrConfig::getGameDir(const bfs::path& defaultPath)
+{
+    if(System::envVarExists("RTTR_GAME_DIR"))
+        return getEnvOverride("GAME", defaultPath);
+    // The Warpzone launcher hands over the original files it found (an installed copy holding DATA and GFX).
+    // On Linux s25coop.sh imports them into RTTR_GAME_DIR; on Windows the game starts directly, so use them here.
+    if(!hasS2Files(defaultPath))
+    {
+        const bfs::path found = System::getPathFromEnvVar("WARPZONE_DATA_S2_GOLD");
+        if(!found.empty() && hasS2Files(found))
+        {
+            LOG.write("Note: using the Settlers II files the Warpzone launcher found in %1%\n", LogTarget::Stdout)
+              % found;
+            return found;
+        }
+#ifdef _WIN32
+        // Where the launcher's `present` check and "Send to my other devices" put them: ~/.local/share/s25coop/S2
+        const bfs::path home = System::getPathFromEnvVar("USERPROFILE");
+        if(!home.empty() && hasS2Files(home / ".local" / "share" / "s25coop" / "S2"))
+            return home / ".local" / "share" / "s25coop" / "S2";
+#endif
+    }
+    return defaultPath;
 }
 
 bfs::path RttrConfig::getEnvOverride(const std::string& id, const bfs::path& defaultPath)

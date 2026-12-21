@@ -4,6 +4,8 @@
 
 #pragma once
 
+#include "BasePlayerInfo.h"
+#include "CoopMemberInfo.h"
 #include "GameMessage.h"
 #include "GameMessageInterface.h"
 #include "GameMessage_Chat.h"
@@ -20,7 +22,10 @@
 #include "s25util/Log.h"
 #include "s25util/Serializer.h"
 #include <chrono>
+#include <optional>
+#include <stdexcept>
 #include <utility>
+#include <vector>
 
 struct JoinPlayerInfo;
 class MessageInterface;
@@ -695,6 +700,36 @@ public:
     bool runGame(GameMessageInterface* callback) const override { return callback->onGameMessage(*this); }
 };
 
+/// s25coop: the start goods of one player (empty = the game's setting)
+class GameMessage_Player_StartWares : public GameMessageWithPlayer
+{
+public:
+    std::optional<StartWares> startWares;
+
+    GameMessage_Player_StartWares() : GameMessageWithPlayer(NMS_PLAYER_START_WARES) {} //-V730
+    GameMessage_Player_StartWares(uint8_t player, std::optional<StartWares> startWares)
+        : GameMessageWithPlayer(NMS_PLAYER_START_WARES, player), startWares(startWares)
+    {}
+
+    void serialize(Serializer& ser) const override
+    {
+        GameMessageWithPlayer::serialize(ser);
+        BasePlayerInfo::pushStartWares(ser, startWares);
+    }
+
+    void deserialize(Serializer& ser) override
+    {
+        GameMessageWithPlayer::deserialize(ser);
+        startWares = BasePlayerInfo::popStartWares(ser);
+    }
+
+    bool runGame(GameMessageInterface* callback) const override
+    {
+        LOG.writeToFile("<<< NMS_PLAYER_START_WARES\n");
+        return callback->onGameMessage(*this);
+    }
+};
+
 class GameMessage_Map_Info : public GameMessage
 {
 public:
@@ -1089,4 +1124,225 @@ public:
         LOG.writeToFile("<<< NMS_SEND_ASYNC_LOG: %u [%s]\n") % entries.size() % (last ? "last" : "non-last");
         return callback->onGameMessage(*this);
     }
+};
+
+/// s25coop: join as a member of a world player (client: the player to join, server: the accepted player or
+/// NO_PLAYER_ID if refused). A member controls that player together with it and has no player id of its own.
+class GameMessage_Coop_JoinMember : public GameMessageWithPlayer
+{
+public:
+    GameMessage_Coop_JoinMember() : GameMessageWithPlayer(NMS_COOP_JOIN_MEMBER) {} //-V730
+    GameMessage_Coop_JoinMember(uint8_t player) : GameMessageWithPlayer(NMS_COOP_JOIN_MEMBER, player)
+    {
+        LOG.writeToFile(">>> NMS_COOP_JOIN_MEMBER(%d)\n") % unsigned(player);
+    }
+
+    bool runGame(GameMessageInterface* callback) const override
+    {
+        LOG.writeToFile("<<< NMS_COOP_JOIN_MEMBER(%d)\n") % unsigned(player);
+        return callback->onGameMessage(*this);
+    }
+};
+
+/// s25coop: who plays which player together with it (server -> everybody, whenever it changes)
+class GameMessage_Coop_Members : public GameMessage
+{
+public:
+    /// Whether the host lets connections join a player as members
+    bool allowed = false;
+    std::vector<CoopMemberInfo> members;
+
+    GameMessage_Coop_Members() : GameMessage(NMS_COOP_MEMBERS) {}
+    GameMessage_Coop_Members(bool allowed, std::vector<CoopMemberInfo> members)
+        : GameMessage(NMS_COOP_MEMBERS), allowed(allowed), members(std::move(members))
+    {}
+
+    void serialize(Serializer& ser) const override
+    {
+        GameMessage::serialize(ser);
+        ser.pushBool(allowed);
+        ser.pushUnsignedInt(static_cast<uint32_t>(members.size()));
+        for(const CoopMemberInfo& member : members)
+        {
+            ser.pushUnsignedInt(member.id);
+            ser.pushUnsignedChar(member.leader);
+            ser.pushString(member.name);
+        }
+    }
+
+    void deserialize(Serializer& ser) override
+    {
+        GameMessage::deserialize(ser);
+        allowed = ser.popBool();
+        const uint32_t count = ser.popUnsignedInt();
+        members.clear();
+        // The server caps the members far below this; a larger count is a broken message, not a reason to allocate
+        if(count > 255)
+            throw std::range_error("Too many coop members");
+        members.resize(count);
+        for(CoopMemberInfo& member : members)
+        {
+            member.id = ser.popUnsignedInt();
+            member.leader = ser.popUnsignedChar();
+            member.name = ser.popString();
+        }
+    }
+
+    bool runGame(GameMessageInterface* callback) const override
+    {
+        LOG.writeToFile("<<< NMS_COOP_MEMBERS(%1%, %2%)\n") % allowed % members.size();
+        return callback->onGameMessage(*this);
+    }
+};
+
+/// s25coop: the host lets connections join a player as members, or stops letting new ones in
+class GameMessage_Coop_AllowMembers : public GameMessage
+{
+public:
+    bool allowed = false;
+
+    GameMessage_Coop_AllowMembers() : GameMessage(NMS_COOP_ALLOW_MEMBERS) {}
+    explicit GameMessage_Coop_AllowMembers(bool allowed) : GameMessage(NMS_COOP_ALLOW_MEMBERS), allowed(allowed) {}
+
+    void serialize(Serializer& ser) const override
+    {
+        GameMessage::serialize(ser);
+        ser.pushBool(allowed);
+    }
+
+    void deserialize(Serializer& ser) override
+    {
+        GameMessage::deserialize(ser);
+        allowed = ser.popBool();
+    }
+
+    bool runGame(GameMessageInterface* callback) const override
+    {
+        LOG.writeToFile("<<< NMS_COOP_ALLOW_MEMBERS(%1%)\n") % allowed;
+        return callback->onGameMessage(*this);
+    }
+};
+
+/// s25coop: the host removes a member (by its CoopMemberInfo::id)
+class GameMessage_Coop_KickMember : public GameMessage
+{
+public:
+    uint32_t id = 0;
+
+    GameMessage_Coop_KickMember() : GameMessage(NMS_COOP_KICK_MEMBER) {}
+    explicit GameMessage_Coop_KickMember(uint32_t id) : GameMessage(NMS_COOP_KICK_MEMBER), id(id) {}
+
+    void serialize(Serializer& ser) const override
+    {
+        GameMessage::serialize(ser);
+        ser.pushUnsignedInt(id);
+    }
+
+    void deserialize(Serializer& ser) override
+    {
+        GameMessage::deserialize(ser);
+        id = ser.popUnsignedInt();
+    }
+
+    bool runGame(GameMessageInterface* callback) const override
+    {
+        LOG.writeToFile("<<< NMS_COOP_KICK_MEMBER(%1%)\n") % id;
+        return callback->onGameMessage(*this);
+    }
+};
+
+/// s25coop: the server tells a member why it removes it, right before it closes the connection
+class GameMessage_Coop_Removed : public GameMessage
+{
+public:
+    CoopRemovedReason reason = CoopRemovedReason::KickedByHost;
+
+    GameMessage_Coop_Removed() : GameMessage(NMS_COOP_REMOVED) {}
+    explicit GameMessage_Coop_Removed(CoopRemovedReason reason) : GameMessage(NMS_COOP_REMOVED), reason(reason) {}
+
+    void serialize(Serializer& ser) const override
+    {
+        GameMessage::serialize(ser);
+        helpers::pushEnum<uint8_t>(ser, reason);
+    }
+
+    void deserialize(Serializer& ser) override
+    {
+        GameMessage::deserialize(ser);
+        reason = helpers::popEnum<CoopRemovedReason>(ser);
+    }
+
+    bool runGame(GameMessageInterface* callback) const override
+    {
+        LOG.writeToFile("<<< NMS_COOP_REMOVED(%1%)\n") % static_cast<unsigned>(reason);
+        return callback->onGameMessage(*this);
+    }
+};
+
+/// s25coop: a player left and its first member plays its tribe from now on, as that player (server -> everybody;
+/// isYou only in the copy for that member)
+class GameMessage_Coop_TakeOver : public GameMessageWithPlayer
+{
+public:
+    std::string name;
+    bool isYou = false;
+
+    GameMessage_Coop_TakeOver() : GameMessageWithPlayer(NMS_COOP_TAKE_OVER) {} //-V730
+    GameMessage_Coop_TakeOver(uint8_t player, std::string name, bool isYou)
+        : GameMessageWithPlayer(NMS_COOP_TAKE_OVER, player), name(std::move(name)), isYou(isYou)
+    {}
+
+    void serialize(Serializer& ser) const override
+    {
+        GameMessageWithPlayer::serialize(ser);
+        ser.pushString(name);
+        ser.pushBool(isYou);
+    }
+
+    void deserialize(Serializer& ser) override
+    {
+        GameMessageWithPlayer::deserialize(ser);
+        name = ser.popString();
+        isYou = ser.popBool();
+    }
+
+    bool runGame(GameMessageInterface* callback) const override
+    {
+        LOG.writeToFile("<<< NMS_COOP_TAKE_OVER(%1%, %2%)\n") % unsigned(player) % isYou;
+        return callback->onGameMessage(*this);
+    }
+};
+
+/// s25coop (ROADMAP 13d, view toggle): where a co-player of our tribe looks. Client -> server: the centre of our main
+/// view (source unused). Server -> the other connections of the same tribe: source 0 = the player's own client, else
+/// the member's CoopMemberInfo::id. Not part of the game: never in a replay, a checksum or a command set. Not logged,
+/// it is sent several times a second while a camera moves.
+class GameMessage_Coop_View : public GameMessage
+{
+public:
+    uint32_t source = 0;
+    uint16_t x = 0, y = 0;
+
+    GameMessage_Coop_View() : GameMessage(NMS_COOP_VIEW) {}
+    GameMessage_Coop_View(uint32_t source, uint16_t x, uint16_t y)
+        : GameMessage(NMS_COOP_VIEW), source(source), x(x), y(y)
+    {}
+
+    void serialize(Serializer& ser) const override
+    {
+        GameMessage::serialize(ser);
+        ser.pushUnsignedInt(source);
+        ser.pushUnsignedShort(x);
+        ser.pushUnsignedShort(y);
+    }
+
+    void deserialize(Serializer& ser) override
+    {
+        GameMessage::deserialize(ser);
+        source = ser.popUnsignedInt();
+        x = ser.popUnsignedShort();
+        y = ser.popUnsignedShort();
+    }
+
+    bool runGame(GameMessageInterface* callback) const override { return callback->onGameMessage(*this); }
 };

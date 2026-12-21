@@ -46,6 +46,7 @@ Message* GameMessage::createGame(unsigned short id)
         case NMS_PLAYER_READY: msg = new GameMessage_Player_Ready(); break;
         case NMS_PLAYER_SWAP: msg = new GameMessage_Player_Swap(); break;
         case NMS_PLAYER_SWAP_CONFIRM: msg = new GameMessage_Player_SwapConfirm(); break;
+        case NMS_PLAYER_START_WARES: msg = new GameMessage_Player_StartWares(); break;
         case NMS_MAP_INFO: msg = new GameMessage_Map_Info(); break;
         case NMS_MAP_REQUEST: msg = new GameMessage_MapRequest(); break;
         case NMS_MAP_DATA: msg = new GameMessage_Map_Data(); break;
@@ -60,6 +61,13 @@ Message* GameMessage::createGame(unsigned short id)
         case NMS_REMOVE_LUA: msg = new GameMessage_RemoveLua(); break;
         case NMS_GET_ASYNC_LOG: msg = new GameMessage_GetAsyncLog(); break;
         case NMS_ASYNC_LOG: msg = new GameMessage_AsyncLog(); break;
+        case NMS_COOP_JOIN_MEMBER: msg = new GameMessage_Coop_JoinMember(); break;
+        case NMS_COOP_MEMBERS: msg = new GameMessage_Coop_Members(); break;
+        case NMS_COOP_ALLOW_MEMBERS: msg = new GameMessage_Coop_AllowMembers(); break;
+        case NMS_COOP_KICK_MEMBER: msg = new GameMessage_Coop_KickMember(); break;
+        case NMS_COOP_REMOVED: msg = new GameMessage_Coop_Removed(); break;
+        case NMS_COOP_TAKE_OVER: msg = new GameMessage_Coop_TakeOver(); break;
+        case NMS_COOP_VIEW: msg = new GameMessage_Coop_View(); break;
     }
 
     return msg;

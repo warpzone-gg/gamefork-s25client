@@ -15,6 +15,9 @@ public:
     dskOptions();
     ~dskOptions() override;
 
+    bool WantsPadInput() const override { return true; }
+    bool Msg_PadCommand(unsigned slot, PadButton button) override;
+
     void msgScreenResize(const ScreenResizeEvent& sr) override;
     bool msgWheelUp(const MouseCoords& mc) override;
     bool msgWheelDown(const MouseCoords& mc) override;

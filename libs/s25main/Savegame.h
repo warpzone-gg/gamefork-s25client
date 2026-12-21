@@ -26,6 +26,7 @@ public:
     std::string getSignature() const override;
     uint8_t getLatestMinorVersion() const override;
     uint8_t getLatestMajorVersion() const override;
+    int GetPlayerInfoVersion() const override;
 
     /// Schreibst Savegame oder Teile davon
     bool save(const boost::filesystem::path& filepath, const std::string& mapName);

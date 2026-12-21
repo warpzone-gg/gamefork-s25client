@@ -6,6 +6,7 @@
 
 #include "Window.h"
 #include "controls/ctrlBaseTooltip.h"
+#include <optional>
 struct MouseCoords;
 
 class ctrlProgress : public Window, public ctrlBaseTooltip
@@ -26,6 +27,18 @@ public:
     bool msgWheelUp(const MouseCoords& mc) override;
     bool msgWheelDown(const MouseCoords& mc) override;
     bool msgMouseMove(const MouseCoords& mc) override;
+
+    /// Fokusnavigation. Die Achse kommt vom Control: ein Fortschrittsbalken ist waagerecht,
+    /// die senkrechte Achse navigiert weiter. Damit gibt es keinen Modusschalter.
+    bool CanFocus() const override { return isVisible(); }
+    std::optional<ValueRange> GetValueRange() const override
+    {
+        return ValueRange{position, maximum, ValueAxis::Horizontal};
+    }
+    bool SetValue(unsigned value) override;
+    /// Waagerecht verbraucht, senkrecht nicht - dort wandert der Fokus weiter.
+    bool CanStepValue(const Position& dir) const override { return dir.x != 0; }
+    void DoStepValue(const Position& dir) override;
 
 protected:
     void drawImpl() override;

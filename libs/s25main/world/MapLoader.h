@@ -6,10 +6,12 @@
 
 #include "gameTypes/GameSettingTypes.h"
 #include "gameTypes/MapCoordinates.h"
+#include "world/CoopSlots.h"
 #include "gameTypes/MapTypes.h"
 #include "gameTypes/Resource.h"
 #include "gameData/DescIdx.h"
 #include <boost/filesystem/path.hpp>
+#include <limits>
 #include <vector>
 
 class Game;
@@ -26,6 +28,11 @@ class MapLoader
 {
     GameWorldBase& world_;
     std::vector<MapPoint> hqPositions_;
+    std::vector<coop::StartPosition> extraStartPositions_;
+    /// hqPositions_ from the map itself (the rest: co-op extras); only these are shuffled
+    size_t numMapPositions_ = std::numeric_limits<size_t>::max();
+    /// Map slots a co-op script gave a start position (kept out of random start positions)
+    std::vector<unsigned> coopMapSlots_;
 
     DescIdx<TerrainDesc> getTerrainFromS2(uint8_t s2Id) const;
     /// Initialize the nodes according to the map data
@@ -47,6 +54,11 @@ public:
     /// Load the map from the given filepath
     bool load(const boost::filesystem::path& mapFilePath);
     bool loadLuaScript(Game& game, ILocalGameState& localgameState, const boost::filesystem::path& luaFilePath);
+    /// Start positions of the slots past the map header's (world/CoopSlots.h), used by the next load(path)
+    void setExtraStartPositions(std::vector<coop::StartPosition> positions)
+    {
+        extraStartPositions_ = std::move(positions);
+    }
     /// Place the HQs on a loaded map (must be loaded first as hqPositions etc. are used)
     /// Optionally add the starting wares to the HQs.
     /// Return false if there was an error (e.g. invalid start position)

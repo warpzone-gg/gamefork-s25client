@@ -61,7 +61,13 @@ void GameLobbyController::togglePlayerState(unsigned playerIdx)
                     {
                         case AI::Level::Easy: aiInfo.level = AI::Level::Medium; break;
                         case AI::Level::Medium: aiInfo.level = AI::Level::Hard; break;
-                        case AI::Level::Hard: aiInfo = AI::Info(AI::Type::Dummy); break;
+                        case AI::Level::Hard:
+                            if(AI::strongInLobby)
+                                aiInfo.level = AI::Level::Strong;
+                            else
+                                aiInfo = AI::Info(AI::Type::Dummy);
+                            break;
+                        case AI::Level::Strong: aiInfo = AI::Info(AI::Type::Dummy); break;
                     }
                     break;
                 case AI::Type::Dummy: newPs = PlayerState::Locked;
@@ -80,6 +86,11 @@ void GameLobbyController::setColor(unsigned playerIdx, unsigned newColor)
 void GameLobbyController::setTeam(unsigned playerIdx, Team newTeam)
 {
     mainPlayer_.sendMsgAsync(new GameMessage_Player_Team(playerIdx, newTeam));
+}
+
+void GameLobbyController::SetStartWares(unsigned playerIdx, std::optional<StartWares> startWares)
+{
+    mainPlayer_.sendMsgAsync(new GameMessage_Player_StartWares(playerIdx, startWares));
 }
 
 void GameLobbyController::setNation(unsigned playerIdx, Nation newNation)
@@ -117,6 +128,16 @@ void GameLobbyController::cancelCountdown()
 void GameLobbyController::removeLuaScript()
 {
     mainPlayer_.sendMsgAsync(new GameMessage_RemoveLua());
+}
+
+void GameLobbyController::SetCoopMembersAllowed(bool allowed)
+{
+    mainPlayer_.sendMsgAsync(new GameMessage_Coop_AllowMembers(allowed));
+}
+
+void GameLobbyController::KickCoopMember(uint32_t memberId)
+{
+    mainPlayer_.sendMsgAsync(new GameMessage_Coop_KickMember(memberId));
 }
 
 void GameLobbyController::setName(unsigned playerIdx, const std::string& name)

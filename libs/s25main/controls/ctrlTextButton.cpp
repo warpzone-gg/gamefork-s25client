@@ -3,8 +3,10 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "ctrlTextButton.h"
+#include "Loader.h"
 #include "ogl/FontStyle.h"
 #include "ogl/glFont.h"
+#include <initializer_list>
 
 /// Offset of text to origin of the button
 static constexpr unsigned contentOffset = 2;
@@ -45,4 +47,20 @@ void ctrlTextButton::drawContent() const
     const unsigned short offset = isPressed ? contentOffset : 0;
     font->draw(getDrawPos() + getSize() / 2u + DrawPoint(offset, offset), text, FontStyle::CENTER | FontStyle::VCENTER,
                color, maxTextWidth);
+}
+
+void ctrlTextButton::FitFont(const glFont* preferred, const unsigned padding)
+{
+    const glFont* chosen = preferred;
+    for(const glFont* candidate : std::initializer_list<const glFont*>{preferred, NormalFont, SmallFont})
+    {
+        // Never larger than the preferred font: a button that asks for the normal font does not get the large one.
+        if(!candidate || (preferred && candidate->getHeight() > preferred->getHeight()))
+            continue;
+        chosen = candidate;
+        if(candidate->getWidth(getText()) + 2 * padding <= getSize().x)
+            break;
+    }
+    if(chosen)
+        font = chosen;
 }

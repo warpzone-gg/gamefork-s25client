@@ -74,6 +74,25 @@ bool ctrlButton::msgLeftUp(const MouseCoords& mc)
     return false;
 }
 
+bool ctrlButton::CanFocus() const
+{
+    return isEnabled && isVisible();
+}
+
+bool ctrlButton::Activate()
+{
+    if(!CanActivate())
+        return false;
+    // `state` wird NICHT angefasst. Es ist der Zustand DER MAUS auf diesem Knopf und traegt
+    // deren halben Klick zwischen msgLeftDown und msgLeftUp. Wer ihn hier setzt, verschluckt
+    // genau diesen Klick (Befund B2), denn msgLeftUp loest nur bei ButtonState::Pressed aus.
+    // Ein Haengenbleiben kann daraus nicht entstehen: Activate() setzt Pressed nie, und ohne
+    // Maus auf dem Knopf ist `state` ohnehin Up - der Knopf wird also auch nach einem Padklick
+    // nicht erhellt gezeichnet (siehe drawImpl()).
+    getParent()->msgButtonClick(getID()); // identisch zum Mauspfad in msgLeftUp
+    return true;
+}
+
 /**
  *  zeichnet das Fenster.
  */

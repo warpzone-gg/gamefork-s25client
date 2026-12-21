@@ -9,6 +9,7 @@
 #include "driver/VideoInterface.h"
 #include "helpers/containerUtils.h"
 #include "helpers/roundToNextPow2.h"
+#include "input/InputMode.h"
 #include "mygettext/mygettext.h"
 #include "ogl/DummyRenderer.h"
 #include "ogl/OpenGLRenderer.h"
@@ -426,6 +427,7 @@ void VideoDriverWrapper::setMousePos(const Position& newPos)
         return;
 
     videodriver->setMousePos(newPos);
+    input::PointerWarped(newPos); // its motion never reaches the window manager
 }
 
 std::set<VideoMode> VideoDriverWrapper::listVideoModes() const
@@ -484,6 +486,11 @@ VideoMode VideoDriverWrapper::getWindowSize() const
     return windowSize;
 }
 
+VideoMode VideoDriverWrapper::GetPhysicalWindowSize() const
+{
+    return videodriver->getWindowSize();
+}
+
 Extent VideoDriverWrapper::getRenderSize() const
 {
     return videodriver->getRenderSize();
@@ -512,4 +519,14 @@ void VideoDriverWrapper::setGuiScalePercent(unsigned percent)
 GuiScaleRange VideoDriverWrapper::getGuiScaleRange() const
 {
     return videodriver->getGuiScaleRange();
+}
+
+void VideoDriverWrapper::setUiReferenceHeight(unsigned referenceHeight)
+{
+    videodriver->setUiReferenceHeight(referenceHeight);
+}
+
+unsigned VideoDriverWrapper::getUiReferenceHeight() const
+{
+    return videodriver->getUiReferenceHeight();
 }

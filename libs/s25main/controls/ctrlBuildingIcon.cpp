@@ -30,6 +30,11 @@ void ctrlBuildingIcon::drawImpl()
 
 void ctrlBuildingIcon::drawContent() const {}
 
+ITexture* ctrlBuildingIcon::GetRingIcon() const
+{
+    return LOADER.getNationIcon(nation, type);
+}
+
 bool ctrlBuildingIcon::msgMouseMove(const MouseCoords& mc)
 {
     const bool wasHovered = (state == ButtonState::Hover);

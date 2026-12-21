@@ -6,6 +6,7 @@
 
 #include "LuaPlayerBase.h"
 #include "SafeEnum.h"
+#include "gameTypes/GameSettingTypes.h"
 #include "gameTypes/Nation.h"
 
 struct JoinPlayerInfo;
@@ -26,6 +27,8 @@ public:
 
     void setNation(lua::SafeEnum<Nation> nat);
     void setTeam(lua::SafeEnum<Team> team);
+    /// s25coop: this player's own start goods (SWR_*)
+    void SetStartWares(lua::SafeEnum<StartWares> startWares);
     void setColor(unsigned colorOrIdx);
     void close();
     void setAI(unsigned level);

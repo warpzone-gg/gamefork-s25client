@@ -60,6 +60,7 @@ public:
 
     /// Get state of the modifier keys
     KeyEvent getModKeyState() const override;
+    int GetCharKeyState(char32_t c) const override;
 
     /// Get pointer to window (device-dependent!)
     void* getMapPointer() const override;

@@ -4,6 +4,7 @@
 
 #include "dskCampaignMissionSelection.h"
 #include "Loader.h"
+#include "Settings.h"
 #include "WindowManager.h"
 #include "commonDefines.h"
 #include "controls/ctrlGroup.h"
@@ -16,6 +17,7 @@
 #include "ingameWindows/iwMsgbox.h"
 #include "lua/CampaignDataLoader.h"
 #include "network/GameClient.h"
+#include "network/GameServer.h"
 #include "ogl/glFont.h"
 #include "gameData/CampaignDescription.h"
 #include "libsiedler2/ArchivItem_Map.h"
@@ -74,7 +76,7 @@ dskCampaignMissionSelection::dskCampaignMissionSelection(CreateServerInfo csi, c
 
         auto* mapSelection =
           addMapSelection(ID_MapSelection, DrawPoint(0, 0), Extent(800, 508), *campaign_->selectionMapData);
-        mapSelection->setMissionsStatus(std::vector<MissionStatus>(campaign_->getNumMaps(), {true, true}));
+        mapSelection->setMissionsStatus(SETTINGS.campaigns.getMissionsStatus(*campaign_));
         btStart->setEnabled(static_cast<bool>(mapSelection->getSelection()));
     } else
     {
@@ -108,6 +110,23 @@ dskCampaignMissionSelection::dskCampaignMissionSelection(CreateServerInfo csi, c
         updateStateOfNavigationButtons();
         updateMissionPage();
     }
+}
+
+bool dskCampaignMissionSelection::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    WINDOWMANAGER.switchTo(std::make_unique<dskCampaignSelection>(csi_));
+    return true;
+}
+
+Window* dskCampaignMissionSelection::GetPadEntryCtrl(unsigned)
+{
+    if(campaign_->selectionMapData)
+        return getCtrl<ctrlMapSelection>(ID_MapSelection);
+    if(auto* group = getCtrl<ctrlGroup>(ID_FirstPageGrp + currentPage_))
+        return group->getCtrl<Window>(0);
+    return nullptr;
 }
 
 void dskCampaignMissionSelection::updateMissionPage()
@@ -147,8 +166,10 @@ void dskCampaignMissionSelection::updateMissionPage()
 
             const auto& header = checkedCast<const libsiedler2::ArchivItem_Map*>(map[0])->getHeader();
 
-            group->addTextButton(i, curBtPos, missionBtSize, TextureColor::Grey, s25util::ansiToUTF8(header.getName()),
-                                 NormalFont);
+            group
+              ->addTextButton(i, curBtPos, missionBtSize, TextureColor::Grey, s25util::ansiToUTF8(header.getName()),
+                              NormalFont)
+              ->setEnabled(SETTINGS.campaigns.isChapterPlayable(*campaign_, i));
             curBtPos.y += missionBtSize.y + distanceBetweenMissionButtonsY;
         }
     }
@@ -164,6 +185,11 @@ void dskCampaignMissionSelection::startServer(unsigned missionIdx)
                                                       MsgboxButton::Ok, MsgboxIcon::ExclamationRed, ID_msgBoxError));
     } else
     {
+        // s25coop: a campaign has one human player; over the network the others join it as co-players,
+        // on one screen they share it (splitscreen seats "together", dskGameLobby)
+        GAMECLIENT.SetHostingCampaign(true);
+        if(csi_.type != ServerType::Local)
+            GAMESERVER.SetAllowCoopMembers(true);
         iwConnecting& wnd = WINDOWMANAGER.show(std::make_unique<iwConnecting>(csi_.type, nullptr));
         onErrorConnection_ = wnd.onError.connect([this](ClientError error) {
             WINDOWMANAGER.show(std::make_unique<iwMsgbox>(_("Error"), clientErrorToStr(error), this, MsgboxButton::Ok,

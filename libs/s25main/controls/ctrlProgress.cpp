@@ -9,6 +9,7 @@
 #include "helpers/mathFuncs.h"
 #include "ogl/FontStyle.h"
 #include "ogl/glFont.h"
+#include <algorithm>
 
 ctrlProgress::ctrlProgress(Window* parent, const unsigned id, const DrawPoint& pos, const Extent& size,
                            const TextureColor tc, unsigned short buttonMinus, unsigned short buttonPlus,
@@ -131,6 +132,27 @@ void ctrlProgress::msgButtonClick(const unsigned ctrl_id)
         }
         break;
     }
+}
+
+bool ctrlProgress::SetValue(const unsigned value)
+{
+    // Bewusst NICHT mit msgLeftDown zusammengelegt: der Mauspfad meldet dort auch dann nach
+    // oben, wenn sich der Wert nicht aendert, und klemmt nicht. Diese Randbedingung darf sich
+    // fuer den Einzelspieler nicht verschieben, also bleibt msgLeftDown unangetastet.
+    const auto newPos = static_cast<unsigned short>(std::min<unsigned>(value, maximum));
+    if(newPos == position)
+        return true; // verbraucht, aber keine Meldung -> keine Flut von GameCommands
+    position = newPos;
+    if(getParent())
+        getParent()->msgProgressChange(getID(), position);
+    return true;
+}
+
+void ctrlProgress::DoStepValue(const Position& dir)
+{
+    // Exakt der Weg der +/- Knoepfe. Die Vorbedingung (dir.x != 0) steht in CanStepValue und
+    // wird von Window::StepValue geprueft - hier gibt es sie kein zweites Mal.
+    msgButtonClick(dir.x < 0 ? 0u : 1u);
 }
 
 bool ctrlProgress::msgLeftDown(const MouseCoords& mc)

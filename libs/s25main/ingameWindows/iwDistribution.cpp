@@ -73,11 +73,16 @@ iwDistribution::iwDistribution(const GameWorldViewer& gwv, GameCommandFactory& g
     iwDistribution::updateSettings();
 }
 
+unsigned iwDistribution::GetSettingsPlayer() const
+{
+    return gwv.getPlayerId();
+}
+
 void iwDistribution::transmitSettings()
 {
     if(GAMECLIENT.isReplayModeOn())
         return;
-    if(settings_changed)
+    if(HasPendingSettings())
     {
         // Read values from the progress ctrls to the struct
         Distributions newDistribution;
@@ -100,8 +105,8 @@ void iwDistribution::transmitSettings()
         // und übermitteln
         if(gcFactory.ChangeDistribution(newDistribution))
         {
-            GAMECLIENT.visual_settings.distribution = newDistribution;
-            settings_changed = false;
+            GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).distribution = newDistribution;
+            OnSettingsTransmitted();
         }
     }
 }
@@ -109,13 +114,19 @@ void iwDistribution::transmitSettings()
 void iwDistribution::msgGroupProgressChange(const unsigned /*group_id*/, const unsigned /*ctrl_id*/,
                                             const unsigned short /*position*/)
 {
-    settings_changed = true;
+    if(GAMECLIENT.isReplayModeOn())
+    {
+        // Pad, wheel and bar input still reach the progress control: restore recorded values.
+        updateSettings();
+        return;
+    }
+    MarkSettingsChanged();
 }
 
 void iwDistribution::updateSettings(const Distributions& distribution)
 {
     if(GAMECLIENT.isReplayModeOn())
-        gwv.getPlayer().fillVisualSettings(GAMECLIENT.visual_settings);
+        gwv.getPlayer().fillVisualSettings(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()));
 
     for(unsigned g = 0; g < groups.size(); ++g)
     {
@@ -130,12 +141,12 @@ void iwDistribution::updateSettings(const Distributions& distribution)
 
 void iwDistribution::updateSettings()
 {
-    updateSettings(GAMECLIENT.visual_settings.distribution);
+    updateSettings(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).distribution);
 }
 
 void iwDistribution::msgButtonClick(const unsigned ctrl_id)
 {
-    if(GAMECLIENT.isReplayModeOn())
+    if(GAMECLIENT.isReplayModeOn() && ctrl_id != 2u)
         return;
     switch(ctrl_id)
     {
@@ -152,8 +163,8 @@ void iwDistribution::msgButtonClick(const unsigned ctrl_id)
         // Default button
         case 10:
         {
-            updateSettings(GAMECLIENT.default_settings.distribution);
-            settings_changed = true;
+            updateSettings(GAMECLIENT.GetDefaultSettings(gwv.getPlayerId()).distribution);
+            MarkSettingsChanged();
         }
         break;
     }

@@ -11,7 +11,7 @@
 #include "Settings.h"
 #include "WindowManager.h"
 #include "controls/ctrlTimer.h"
-#include "dskMainMenu.h"
+#include "dskTitle.h"
 #include "helpers/format.hpp"
 #include "ingameWindows/iwMusicPlayer.h"
 #include "mygettext/mygettext.h"
@@ -52,13 +52,13 @@ void dskSplash::msgTimer(const unsigned ctrl_id)
         isLoading = true;
         loadFiles();
     } else if(isLoaded)
-        WINDOWMANAGER.switchTo(std::make_unique<dskMainMenu>());
+        WINDOWMANAGER.switchTo(dskTitle::create());
 }
 
 bool dskSplash::msgLeftDown(const MouseCoords& /*mc*/)
 {
     if(isLoaded)
-        WINDOWMANAGER.switchTo(std::make_unique<dskMainMenu>());
+        WINDOWMANAGER.switchTo(dskTitle::create());
 
     return true;
 }

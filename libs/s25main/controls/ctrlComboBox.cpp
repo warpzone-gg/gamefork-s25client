@@ -11,6 +11,7 @@
 #include "ogl/FontStyle.h"
 #include "ogl/SoundEffectItem.h"
 #include "ogl/glFont.h"
+#include <algorithm>
 
 ctrlComboBox::ctrlComboBox(Window* parent, unsigned id, const DrawPoint& pos, const Extent& size, TextureColor tc,
                            const glFont* font, unsigned short max_list_height, bool readonly)
@@ -23,6 +24,15 @@ ctrlComboBox::ctrlComboBox(Window* parent, unsigned id, const DrawPoint& pos, co
         addImageButton(1, DrawPoint(size.x - size.y, 0), Extent(size.y, size.y), tc, LOADER.getImageN("io", 34));
 
     resize(size);
+}
+
+ctrlComboBox::~ctrlComboBox()
+{
+    // Die Sperre einer AUFGEKLAPPTEN Liste liegt beim ELTERNFENSTER, nicht hier. Ohne diese
+    // Zeile bliebe sie nach dem Loeschen des Controls stehen, und mit ihr eine Flaeche, die
+    // keinen Mausklick mehr annimmt.
+    if(getParent() && IsListOpen())
+        getParent()->freeRegion(this);
 }
 
 void ctrlComboBox::resize(const Extent& newSize)
@@ -85,20 +95,35 @@ bool ctrlComboBox::msgLeftDown(const MouseCoords& mc)
     // Irgendwo anders hingeklickt --> Liste ausblenden
     if(!readonly && !isPointInRect(mc.pos, getFullDrawRect(list)))
     {
-        // Liste wieder ausblenden
-        showList(false);
+        // Der Klick VERWIRFT: was der Spieler beim Blaettern markiert hatte, gilt nicht.
+        // Ausgeloest wird dabei nichts mehr, was darunter liegt - dafuer sperrt eine offene
+        // Liste seit Phase 10 den ganzen Bildschirm (showList).
+        if(list->isVisible())
+            RestoreAndClose();
         return false;
     }
 
     if(!readonly && isPointInRect(mc.pos, getDrawRect()))
     {
         // Liste wieder ein/ausblenden
-        showList(!list->isVisible());
+        if(list->isVisible())
+            RestoreAndClose();
+        else
+            showList(true);
         return true;
     }
 
     // Für Button und Liste weiterleiten
-    return relayMouseMessage(&Window::msgLeftDown, mc);
+    const bool ret = relayMouseMessage(&Window::msgLeftDown, mc);
+
+    // FEHLER: ein Klick auf den BEREITS AUSGEWAEHLTEN Eintrag aenderte nichts, also meldete
+    // ctrlList::setSelection nichts, also lief das einzige showList(false) des Auswahlpfads
+    // (msgListSelectItem) nie - die Liste blieb offen stehen, obwohl der Spieler gewaehlt
+    // hatte. Activate commits a changed keyboard/pad preview too: closing alone left the
+    // displayed value ahead of the parent's actual value after mixed input.
+    if(!readonly && list->isVisible() && isPointInRect(mc.pos, list->getDrawRect()))
+        Activate();
+    return ret;
 }
 
 bool ctrlComboBox::msgLeftUp(const MouseCoords& mc)
@@ -114,12 +139,10 @@ bool ctrlComboBox::msgRightDown(const MouseCoords& mc)
     // Für Button und Liste weiterleiten (und danach erst schließen)
     bool ret = relayMouseMessage(&Window::msgRightDown, mc);
 
-    // Clicked on list -> close it
-    if(!readonly && isPointInRect(mc.pos, list->getDrawRect()))
-    {
-        // Liste wieder ausblenden
-        showList(false);
-    }
+    // A changed row already notified and closed the list in msgListSelectItem.
+    // The still-open case is an unchanged highlight; commit its staged value once.
+    if(!readonly && list->isVisible() && isPointInRect(mc.pos, list->getDrawRect()))
+        Activate();
 
     return ret;
 }
@@ -176,6 +199,12 @@ Rect ctrlComboBox::getFullDrawRect(const ctrlList* list)
 
 void ctrlComboBox::msgListSelectItem(unsigned, const int selection)
 {
+    // BLAETTERN ist noch keine Wahl: die Liste bleibt offen und das Elternfenster hoert nichts.
+    // Nur der Padpfad kommt so herein (StepValue bei offener Liste); der Mausklick auf einen
+    // Eintrag ist unveraendert sofort die Wahl.
+    if(browsing_)
+        return;
+
     // Liste wieder ausblenden
     showList(false);
 
@@ -184,6 +213,124 @@ void ctrlComboBox::msgListSelectItem(unsigned, const int selection)
     {
         // Nachricht an übergeordnetes Fenster verschicken
         getParent()->msgComboSelectItem(getID(), selection);
+    }
+}
+
+bool ctrlComboBox::Activate()
+{
+    if(!CanActivate())
+        return false;
+    auto* list = getCtrl<ctrlList>(0);
+    if(!list->isVisible())
+    {
+        // Aufklappen - exakt der Rumpf von msgLeftDown beim Klick auf das Feld. Es aendert
+        // sich dabei KEIN Wert.
+        showList(true);
+        return true;
+    }
+    // Bestaetigen. Gemeldet wird nur, wenn sich seit dem Aufklappen wirklich etwas geaendert
+    // hat - genau das tut der Mausklick auf einen Listeneintrag auch, weil
+    // ctrlList::setSelection bei unveraenderter Auswahl nichts meldet.
+    const std::optional<unsigned> chosen = list->getSelection();
+    showList(false);
+    if(chosen && chosen != selectionOnOpen_)
+        getParent()->msgComboSelectItem(getID(), *chosen);
+    return true;
+}
+
+bool ctrlComboBox::CancelInput()
+{
+    if(!CanCancelInput())
+        return false;
+    RestoreAndClose();
+    return true;
+}
+
+void ctrlComboBox::OnFocusLost()
+{
+    // Der Fokus wandert weiter, waehrend die Liste noch offen steht - dieselbe Wirkung wie B.
+    // Ohne das bliebe eine Liste sichtbar, die niemand mehr bedient, samt ihrer Sperre.
+    if(IsListOpen())
+        RestoreAndClose();
+}
+
+void ctrlComboBox::RestoreAndClose()
+{
+    auto* list = getCtrl<ctrlList>(0);
+    // browsing_ haelt msgListSelectItem still: das Zuruecksetzen ist keine Wahl.
+    browsing_ = true;
+    list->setSelection(selectionOnOpen_);
+    browsing_ = false;
+    list->ScrollToSelection();
+    showList(false);
+}
+
+Rect ctrlComboBox::getBoundaryRect() const
+{
+    Rect result = getDrawRect();
+    const auto* list = getCtrl<ctrlList>(0);
+    if(list->isVisible())
+        result.bottom = list->getDrawRect().bottom;
+    return result;
+}
+
+void ctrlComboBox::setVisible(const bool visible)
+{
+    if(!visible && IsListOpen())
+        RestoreAndClose();
+    Window::setVisible(visible);
+}
+
+bool ctrlComboBox::IsEffectivelyVisible() const
+{
+    for(const Window* wnd = this; wnd; wnd = wnd->getParent())
+    {
+        if(!wnd->isVisible())
+            return false;
+    }
+    return true;
+}
+
+Rect ctrlComboBox::GetLockRect() const
+{
+    // Bis zur Wurzel hoch: bei einem Desktop ist das der ganze Bildschirm, bei einem
+    // Ingamefenster das Fenster. Die Liste kann unten darueber hinausragen, deshalb die
+    // Vereinigung.
+    const Window* top = this;
+    while(top->getParent())
+        top = top->getParent();
+    Rect result = top->getDrawRect();
+    const Rect listRect = getCtrl<ctrlList>(0)->getDrawRect();
+    result.left = std::min(result.left, listRect.left);
+    result.top = std::min(result.top, listRect.top);
+    result.right = std::max(result.right, listRect.right);
+    result.bottom = std::max(result.bottom, listRect.bottom);
+    return result;
+}
+
+std::optional<Window::ValueRange> ctrlComboBox::GetValueRange() const
+{
+    const auto* list = getCtrl<ctrlList>(0);
+    if(list->getNumLines() == 0)
+        return std::nullopt;
+    return ValueRange{list->getSelection().value_or(0u), list->getNumLines() - 1u, ValueAxis::Vertical};
+}
+
+bool ctrlComboBox::CanStepValue(const Position&) const
+{
+    // A closed dropdown belongs to focus navigation. Only A opens a browsing session;
+    // consuming directions here would immediately change settings while moving past it.
+    // An open list also consumes horizontal input so focus cannot slip behind it.
+    return !readonly && IsListOpen();
+}
+
+void ctrlComboBox::DoStepValue(const Position& dir)
+{
+    if(dir.y != 0)
+    {
+        browsing_ = true;
+        getCtrl<ctrlList>(0)->StepValue(dir);
+        browsing_ = false;
     }
 }
 
@@ -228,8 +375,19 @@ void ctrlComboBox::drawImpl()
 
 void ctrlComboBox::msgPaintAfter()
 {
-    // Draw list now so it is on top of everything
-    getCtrl<ctrlList>(0)->draw();
+    // msgPaintAfter laeuft auch fuer Controls, die gerade NICHT gezeichnet werden: die
+    // Schleife in Window::msgPaintAfter prueft keine Sichtbarkeit. Ein Reiterwechsel in
+    // dskOptions blendet die ganze Gruppe weg (msgOptionGroupChange -> ctrlGroup::setVisible),
+    // ohne dass die Combobox darin davon erfaehrt - ihre offene Liste wuerde also weiter ueber
+    // allem gezeichnet und ihre Sperre bliebe liegen. Das ist die eine Stelle, die es je Frame
+    // zuverlaessig bemerkt.
+    if(IsListOpen() && !IsEffectivelyVisible())
+        RestoreAndClose();
+    else
+    {
+        // Draw list now so it is on top of everything
+        getCtrl<ctrlList>(0)->draw();
+    }
     Window::msgPaintAfter();
 }
 
@@ -242,13 +400,32 @@ void ctrlComboBox::showList(bool show)
     // list field
     list->setVisible(show);
     // Arrow button
-    getCtrl<ctrlButton>(1)->setChecked(show);
+    if(auto* button = getCtrl<ctrlButton>(1))
+        button->setChecked(show);
+
+    if(show)
+    {
+        // Womit ist der Spieler hineingegangen? Nur so kann "verwerfen" den alten Wert
+        // zurueckstellen und "bestaetigen" wissen, ob es ueberhaupt etwas zu melden gibt.
+        selectionOnOpen_ = list->getSelection();
+        // FEHLER: die Liste klappte immer bei Scrollposition 0 auf. Bei den knapp 30 Sprachen
+        // in dskOptions sah der Spieler seine EINGESTELLTE Sprache beim Aufklappen also gar
+        // nicht und wusste nicht, wo er steht.
+        list->ScrollToSelection();
+    }
 
     // Lock/unlock region of extended list
-    if(show)
-        getParent()->lockRegion(this, list->getDrawRect());
-    else
-        getParent()->freeRegion(this);
+    if(getParent())
+    {
+        if(show)
+        {
+            // Ein offenes Aufklappmenue ist MODAL. Bisher sperrte es nur seine eigene Flaeche;
+            // ein Klick DANEBEN schloss zwar die Liste, drueckte aber gleichzeitig den Knopf
+            // darunter, weil Window::relayMouseMessage nicht beim ersten Treffer abbricht.
+            getParent()->lockRegion(this, GetLockRect());
+        } else
+            getParent()->freeRegion(this);
+    }
 
     LOADER.getSoundN("sound", 113)->play(255, false);
 }

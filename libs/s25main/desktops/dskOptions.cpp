@@ -7,6 +7,7 @@
 #include "Loader.h"
 #include "MusicPlayer.h"
 #include "Settings.h"
+#include "SteamDeckUi.h"
 #include "WindowManager.h"
 #include "controls/ctrlComboBox.h"
 #include "controls/ctrlEdit.h"
@@ -15,10 +16,11 @@
 #include "controls/ctrlOptionGroup.h"
 #include "controls/ctrlProgress.h"
 #include "controls/ctrlTextButton.h"
+#include "desktops/dskMenuBase.h"
 #include "driver/VideoDriver.h"
 #include "drivers/AudioDriverWrapper.h"
 #include "drivers/VideoDriverWrapper.h"
-#include "dskMainMenu.h"
+#include "frontend/MenuRoutes.h"
 #include "helpers/containerUtils.h"
 #include "helpers/format.hpp"
 #include "helpers/mathFuncs.h"
@@ -90,6 +92,7 @@ enum
     ID_grpOptTextures,
     ID_txtGuiScale,
     ID_cbGuiScale,
+    ID_grpTvMode,
     ID_txtAudioDriver,
     ID_cbAudioDriver,
     ID_grpMusic,
@@ -101,6 +104,7 @@ enum
     ID_btCommonPortrait,
     ID_cbCommonPortrait,
     ID_grpBirdSounds,
+    ID_grpHdGraphics,
     ID_txtsStart, // First ID for texts used by options (ID of option is used as offset on top)
 };
 // Use these as IDs in dedicated groups
@@ -385,6 +389,26 @@ dskOptions::dskOptions() : Desktop(LOADER.getImageN("setup013", 0))
     curPos.y += sectionSpacing;
     groupGraphics->addText(ID_txtGuiScale, curPos, _("GUI Scale:"), COLOR_YELLOW, FontStyle{}, NormalFont);
     groupGraphics->addComboBox(ID_cbGuiScale, curPos + ctrlOffset, ctrlSize, TextureColor::Grey, NormalFont, 100);
+    curPos.y += rowHeight;
+
+    // Der Regler, ohne den es nicht geht: das Programm kann die Bildschirmdiagonale und den
+    // Sitzabstand nicht ermitteln, also muss der Spieler sagen, dass er am Fernseher sitzt.
+    curPos.y += sectionSpacing;
+    addOnOffOption(*groupGraphics, curPos, ID_grpTvMode, _("TV mode:"), SETTINGS.video.tvMode);
+    curPos.y += rowHeight;
+
+    // s25coop: Original or HD (smoothed, twice the resolution) graphics
+    {
+        groupGraphics->addText(ID_txtsStart + ID_grpHdGraphics, curPos, _("Graphics:"), COLOR_YELLOW, FontStyle{},
+                               NormalFont);
+        auto* option = groupGraphics->addOptionGroup(ID_grpHdGraphics, GroupSelectType::Check);
+        option->addTextButton(ID_btOff, curPos + ctrlOffset, ctrlSize, TextureColor::Grey, _("Original"), NormalFont);
+        option->addTextButton(ID_btOn, curPos + ctrlOffset2, ctrlSize, TextureColor::Grey, _("HD"), NormalFont);
+        option->setSelection(SETTINGS.video.hdGraphics ? ID_btOn : ID_btOff);
+    }
+
+    // Muss NACH dem Fernsehmodus stehen: updateGuiScale liest die Empfehlung aus dem Treiber,
+    // und die haengt an der Referenzhoehe.
     updateGuiScale();
 
     curPos = optionRowsStartPosition;
@@ -616,8 +640,48 @@ void dskOptions::msgGroupOptionGroupChange(const unsigned /*group_id*/, const un
                 VIDEODRIVER.resizeScreen(VIDEODRIVER.getWindowSize(), newDisplayMode);
         }
         break;
+        case ID_grpTvMode:
+            SETTINGS.video.tvMode = enabled;
+            // BEFUND D: der Fernsehmodus wirkt nur ueber die EMPFEHLUNG, und die greift nur,
+            // solange die Skalierung auf "automatisch" steht. Wer irgendwann einmal einen festen
+            // Prozentwert gewaehlt hat - und das ist die Mehrheit, sobald jemand den Regler auch
+            // nur angefasst hat - haette den Schalter umgelegt und GAR NICHTS gesehen. Ein
+            // Schalter, der bei den meisten Spielern folgenlos bleibt, ist ein Fehler und keine
+            // Feinheit.
+            //
+            // Einschalten stellt die Skalierung deshalb auf "automatisch" zurueck: der ganze
+            // Sinn des Modus ist "such du einen fernsehtauglichen Wert aus". Das ist keine
+            // Entmuendigung - die Auswahlliste steht direkt darueber, springt sichtbar auf
+            // "Auto (200%)" und der Spieler kann sofort wieder einen festen Wert nehmen, der
+            // dann auch im Fernsehmodus gewinnt (siehe AnExplicitGuiScaleWinsOverTvMode).
+            //
+            // AUSschalten laesst die Auswahl stehen: dort etwas zurueckzusetzen, was der Spieler
+            // selbst gewaehlt haben kann, waere die schlimmere Ueberraschung.
+            if(enabled)
+                SETTINGS.video.guiScale = 0;
+            // Sofort wirksam, damit der Spieler die Wirkung vom Sofa aus sieht statt sie zu
+            // erraten. setUiReferenceHeight zieht bei "automatisch" die neue Empfehlung selbst
+            // nach (libs/driver/src/VideoDriver.cpp) ...
+            VIDEODRIVER.setUiReferenceHeight(deck::UiReferenceHeight(enabled, SETTINGS.video.steamDeckUi));
+            // ... reichte aber nicht, wenn vorher ein fester Wert eingestellt war: dann steht
+            // autoGuiScale_ im Treiber noch auf false. Diese Zeile schaltet ihn um.
+            if(enabled)
+                VIDEODRIVER.setGuiScalePercent(0);
+            // Schreibt den neuen Text ("Auto (200%)") und die neue Auswahl in die Liste.
+            updateGuiScale();
+            break;
         case ID_grpVBO: SETTINGS.video.vbo = enabled; break;
         case ID_grpOptTextures: SETTINGS.video.sharedTextures = enabled; break;
+        case ID_grpHdGraphics:
+            if(SETTINGS.video.hdGraphics != enabled)
+            {
+                SETTINGS.video.hdGraphics = enabled;
+                // Map graphics follow at the next game start; menus and loaded pictures keep theirs
+                WINDOWMANAGER.show(std::make_unique<iwMsgbox>(
+                  _("Graphics"), _("The new graphics are used from the next game start, everywhere after a restart."),
+                  this, MsgboxButton::Ok, MsgboxIcon::ExclamationGreen, 2));
+            }
+            break;
         case ID_grpEffects: SETTINGS.sound.effectsEnabled = enabled; break;
         case ID_grpBirdSounds: SETTINGS.sound.birdsEnabled = enabled; break;
         case ID_grpMusic:
@@ -665,6 +729,15 @@ static bool validatePort(const std::string& sPort, uint16_t& outPort)
                                                       MsgboxButton::Ok, MsgboxIcon::ExclamationRed, 1));
     }
     return static_cast<bool>(port);
+}
+
+bool dskOptions::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    // Keep validation, persistence and driver-change warnings identical to the visible Back button.
+    msgButtonClick(ID_btBack);
+    return true;
 }
 
 void dskOptions::msgButtonClick(const unsigned ctrl_id)
@@ -721,7 +794,7 @@ void dskOptions::msgButtonClick(const unsigned ctrl_id)
                 return;
             }
 
-            WINDOWMANAGER.switchTo(std::make_unique<dskMainMenu>());
+            WINDOWMANAGER.switchTo(frontend::MainMenu());
         }
         break;
         case ID_btAddons: WINDOWMANAGER.toggleWindow(std::make_unique<iwAddons>(ggs)); break;
@@ -751,7 +824,7 @@ void dskOptions::msgMsgBoxResult(const unsigned msgbox_id, const MsgboxResult /*
         default: break;
         // "You need to restart your game ..."
         // "The selected video driver does not support GUI scaling!"
-        case 1: WINDOWMANAGER.switchTo(std::make_unique<dskMainMenu>()); break;
+        case 1: WINDOWMANAGER.switchTo(frontend::MainMenu()); break;
     }
 }
 

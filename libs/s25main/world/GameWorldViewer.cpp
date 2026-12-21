@@ -54,6 +54,11 @@ void GameWorldViewer::initVisualData()
     });
 }
 
+void GameWorldViewer::InitTerrainGeometry()
+{
+    tr.init(gwb.getSize());
+}
+
 void GameWorldViewer::initTerrainRenderer()
 {
     tr.generateOpenGL(*this);

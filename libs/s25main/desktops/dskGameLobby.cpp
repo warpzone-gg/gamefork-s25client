@@ -18,23 +18,32 @@
 #include "controls/ctrlEdit.h"
 #include "controls/ctrlGroup.h"
 #include "controls/ctrlImageButton.h"
+#include "controls/ctrlLobbyPlayerCard.h"
 #include "controls/ctrlOptionGroup.h"
 #include "controls/ctrlPreviewMinimap.h"
 #include "controls/ctrlText.h"
 #include "controls/ctrlTextButton.h"
 #include "controls/ctrlVarDeepening.h"
+#include "coop/CoopLobby.h"
 #include "desktops/dskDirectIP.h"
 #include "desktops/dskGameLoader.h"
 #include "desktops/dskLAN.h"
 #include "desktops/dskLobby.h"
-#include "desktops/dskSinglePlayer.h"
+#include "frontend/MenuRoutes.h"
+#include "helpers/EnumRange.h"
 #include "helpers/containerUtils.h"
 #include "helpers/format.hpp"
 #include "ingameWindows/iwAddons.h"
+#include "ingameWindows/iwLobbyPlayerCards.h"
 #include "ingameWindows/iwMsgbox.h"
+#include "input/LocalViewColor.h"
+#include "input/MenuPadInput.h"
+#include "input/PadRouter.h"
 #include "lua/LuaInterfaceSettings.h"
+#include "network/ClientError.h"
 #include "network/GameClient.h"
 #include "ogl/FontStyle.h"
+#include "world/ViewportLayout.h"
 #include "gameData/GameConsts.h"
 #include "gameData/PortraitConsts.h"
 #include "gameData/const_gui_ids.h"
@@ -44,9 +53,11 @@
 #include "libsiedler2/prototypen.h"
 #include "s25util/Log.h"
 #include "s25util/MyTime.h"
+#include <algorithm>
 #include <array>
 #include <memory>
 #include <mygettext/mygettext.h>
+#include <optional>
 #include <set>
 
 namespace {
@@ -102,12 +113,100 @@ enum CtrlIds
     ID_btChatLobby,
     ID_grpPlayerStart,                           // up to and including ID_grpPlayerStart + MAX_PLAYERS - 1
     ID_btSwap = ID_grpPlayerStart + MAX_PLAYERS, // up to and including ID_btSwap + MAX_PLAYERS - 1
+    /// Der Zuordnungsbildschirm: eine Karte je Sitzplatz vor dem Fernseher.
+    ID_btSeat = ID_btSwap + MAX_PLAYERS, // up to and including ID_btSeat + MAX_VIEWPORTS - 1
+    ID_txtSeats = ID_btSeat + MAX_VIEWPORTS,
+    /// Bewusst hier hinten und nicht bei den anderen ID_mb*: die Aufzaehlung traegt mit
+    /// ID_grpPlayerStart eine Basis, auf die sich Gruppen- und Sitzids beziehen. Ein Einschub
+    /// weiter oben verschoebe sie alle.
+    ID_mbQuestionLeave,
+    /// Die Meldung aus PrepareSeatsForStart. Sie hat ABSICHTLICH keinen Fall in
+    /// msgMsgBoxResult: der Zustand ist bereits repariert, es gibt nichts zu bestaetigen -
+    /// anders als ID_mbError, das Stop() und goBack() ausloest.
+    ID_mbSeatsDropped,
+    /// s25coop: the co-player row. Last, so the ids above (hard-coded in the splitscreen tests) stay put
+    ID_chkCoopMembers,
+    ID_cbCoop,
+    ID_btCoop,
+    ID_txtCoop,
+    ID_chkSeatsTogether,
+    /// s25coop: per-player start goods
+    ID_txtColStartWares,
+    ID_btStartWares,
+    ID_btPlayerCards,
 };
 template<typename T>
 constexpr T nextEnumValue(T value)
 {
     return T((rttr::enumCast(value) + 1) % helpers::NumEnumValues_v<T>);
 }
+
+namespace {
+    /// s25coop: the order a player's start goods button cycles through, from the least to the most
+    constexpr std::array START_WARES_ORDER = {StartWares::Minimal, StartWares::MinimalPlus, StartWares::VLow,
+                                              StartWares::Low,     StartWares::Normal,      StartWares::ALot};
+    static_assert(START_WARES_ORDER.size() == helpers::NumEnumValues_v<StartWares>);
+
+    /// Where the player row's columns go. The start goods need a column of their own; in a game over the network,
+    /// where the ready and ping columns take the room, everything right of the name moves 50 px left for it
+    struct RowLayout
+    {
+        int shift;
+        unsigned nameWidth;
+        int goodsX;
+        unsigned goodsWidth;
+    };
+    RowLayout rowLayout(const bool singlePlayer)
+    {
+        if(singlePlayer)
+            return {0, 180, 454, 100};
+        return {-50, 130, 495, 60};
+    }
+
+    /// Game setting -> Minimal -> ... -> A lot -> game setting
+    std::optional<StartWares> nextStartWares(const std::optional<StartWares> current)
+    {
+        if(!current)
+            return START_WARES_ORDER.front();
+        // By index: std::array iterators are pointers in libstdc++ but not in MSVC's library
+        for(unsigned i = 0; i + 1u < START_WARES_ORDER.size(); ++i)
+        {
+            if(START_WARES_ORDER[i] == *current)
+                return START_WARES_ORDER[i + 1u];
+        }
+        return std::nullopt;
+    }
+
+    /// The names in the game's combo box, in enum order
+    std::string startWaresName(const StartWares startWares)
+    {
+        switch(startWares)
+        {
+            case StartWares::VLow: return _("Very Low");
+            case StartWares::Low: return _("Low");
+            case StartWares::Normal: return _("Normal");
+            case StartWares::ALot: return _("A lot");
+            case StartWares::Minimal: return _("Minimal");
+            case StartWares::MinimalPlus: return _("Minimal+");
+        }
+        return "";
+    }
+
+    /// Short enough for the player row
+    std::string startWaresShortName(const StartWares startWares)
+    {
+        switch(startWares)
+        {
+            case StartWares::VLow: return _("V. low");
+            case StartWares::Low: return _("Low");
+            case StartWares::Normal: return _("Normal");
+            case StartWares::ALot: return _("Lots");
+            case StartWares::Minimal: return _("Min.");
+            case StartWares::MinimalPlus: return _("Min.+");
+        }
+        return "";
+    }
+} // namespace
 
 std::array NATION_ORDER = {
   Nation::Romans, Nation::Vikings, Nation::Japanese, Nation::Africans, Nation::Babylonians,
@@ -123,6 +222,7 @@ Nation nextNation(const Nation value)
         it = NATION_ORDER.begin();
     return *it;
 }
+
 } // namespace
 
 dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gameLobby, unsigned playerId,
@@ -173,15 +273,27 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
 
     addText(ID_txtGameName, DrawPoint(400, 5), GAMECLIENT.getGameName(), COLOR_YELLOW, FontStyle::CENTER, LargeFont);
 
-    addText(ID_txtColName, DrawPoint(125, 40), _("Player Name"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
-    addText(ID_txtColRace, DrawPoint(262, 40), _("Race"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
-    addText(ID_txtColColor, DrawPoint(369, 40), _("Color"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
-    addText(ID_txtColTeam, DrawPoint(419, 40), _("Team"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
+    addTextButton(ID_btPlayerCards, DrawPoint(30, 60), Extent(180, 18), TextureColor::Grey, _("Player cards"),
+                  NormalFont);
+
+    const RowLayout layout = rowLayout(isSinglePlayer());
+    addText(ID_txtColName, DrawPoint(30 + layout.nameWidth / 2, 40), _("Player Name"), COLOR_YELLOW, FontStyle::CENTER,
+            NormalFont);
+    addText(ID_txtColRace, DrawPoint(262 + layout.shift, 40), _("Race"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
+    addText(ID_txtColColor, DrawPoint(369 + layout.shift, 40), _("Color"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
+    addText(ID_txtColTeam, DrawPoint(419 + layout.shift, 40), _("Team"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
 
     if(!isSinglePlayer())
     {
-        addText(ID_txtColReady, DrawPoint(479, 40), _("Ready?"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
-        addText(ID_txtColPing, DrawPoint(530, 40), _("Ping"), COLOR_YELLOW, FontStyle::CENTER, NormalFont);
+        addText(ID_txtColReady, DrawPoint(471 + layout.shift, 40), _("Ready?"), COLOR_YELLOW, FontStyle::CENTER,
+                NormalFont);
+        addText(ID_txtColPing, DrawPoint(524 + layout.shift, 40), _("Ping"), COLOR_YELLOW, FontStyle::CENTER,
+                NormalFont);
+    }
+    if(!gameLobby_->isSavegame())
+    {
+        addText(ID_txtColStartWares, DrawPoint(layout.goodsX + layout.goodsWidth / 2, 40), _("Goods"), COLOR_YELLOW,
+                FontStyle::CENTER, NormalFont);
     }
     if(gameLobby_->isHost() && !gameLobby_->isSavegame())
         addText(ID_txtColSwap, DrawPoint(0, 40), _("Swap"), COLOR_YELLOW, FontStyle::LEFT, NormalFont);
@@ -190,22 +302,25 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
 
     if(!isSinglePlayer())
     {
+        // s25coop: the co-player row (UpdateCoopRow) takes the first line of the chat area
+        constexpr int chatTop = 320 + 25;
         // Enable lobby chat when we are logged in
         if(lobbyClient_ && lobbyClient_->isLoggedIn())
         {
             ctrlOptionGroup* chatTab = addOptionGroup(ID_optChatTab, GroupSelectType::Check);
-            chatTab->addTextButton(ID_btChatGame, DrawPoint(20, 320), Extent(178, 22), TextureColor::Green2,
+            chatTab->addTextButton(ID_btChatGame, DrawPoint(20, chatTop), Extent(178, 22), TextureColor::Green2,
                                    _("Game Chat"), NormalFont);
-            chatTab->addTextButton(ID_btChatLobby, DrawPoint(202, 320), Extent(178, 22), TextureColor::Green2,
+            chatTab->addTextButton(ID_btChatLobby, DrawPoint(202, chatTop), Extent(178, 22), TextureColor::Green2,
                                    _("Lobby Chat"), NormalFont);
-            gameChat =
-              addChatCtrl(ID_chatGame, DrawPoint(20, 345), Extent(360, 218 - 25), TextureColor::Grey, NormalFont);
-            lobbyChat =
-              addChatCtrl(ID_chatLobby, DrawPoint(20, 345), Extent(360, 218 - 25), TextureColor::Grey, NormalFont);
+            gameChat = addChatCtrl(ID_chatGame, DrawPoint(20, chatTop + 25), Extent(360, 218 - 50), TextureColor::Grey,
+                                   NormalFont);
+            lobbyChat = addChatCtrl(ID_chatLobby, DrawPoint(20, chatTop + 25), Extent(360, 218 - 50),
+                                    TextureColor::Grey, NormalFont);
             chatTab->setSelection(ID_btChatGame, true);
         } else
         {
-            gameChat = addChatCtrl(ID_chatGame, DrawPoint(20, 320), Extent(360, 218), TextureColor::Grey, NormalFont);
+            gameChat =
+              addChatCtrl(ID_chatGame, DrawPoint(20, chatTop), Extent(360, 218 - 25), TextureColor::Grey, NormalFont);
         }
         addEdit(ID_edtChatMsg, DrawPoint(20, 540), Extent(360, 22), TextureColor::Grey, NormalFont);
     }
@@ -221,6 +336,14 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
                 NormalFont, readonlySettings);
     addCheckBox(ID_chkRandomSpawn, DrawPoint(600, 430), Extent(180, 26), TextureColor::Grey,
                 _("Random start locations"), NormalFont, readonlySettings);
+    if(!isSinglePlayer())
+    {
+        // s25coop: only the host decides, everybody sees it
+        ctrlCheck* allowCoop = addCheckBox(ID_chkCoopMembers, DrawPoint(400, 430), Extent(180, 26), TextureColor::Grey,
+                                           _("Allow co-players"), NormalFont, !gameLobby_->isHost());
+        allowCoop->setTooltip(
+          _("Others may join a player instead of taking their own slot and play that tribe together"));
+    }
 
     addText(ID_txtAddons, DrawPoint(400, 499), _("Addons:"), COLOR_YELLOW, FontStyle{}, NormalFont);
     addTextButton(ID_btSettings, DrawPoint(600, 495), Extent(180, 22), TextureColor::Green2,
@@ -241,10 +364,8 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
     addText(ID_txtGoods, DrawPoint(400, 375), _("Goods at start:"), COLOR_YELLOW, FontStyle{}, NormalFont);
     combo = addComboBox(ID_cbGoods, DrawPoint(600, 370), Extent(180, 20), TextureColor::Grey, NormalFont, 100,
                         readonlySettings);
-    combo->addItem(_("Very Low"));
-    combo->addItem(_("Low"));
-    combo->addItem(_("Normal"));
-    combo->addItem(_("A lot"));
+    for(const auto startWares : helpers::enumRange<StartWares>())
+        combo->addItem(startWaresName(startWares));
 
     addText(ID_txtGoals, DrawPoint(400, 345), _("Goals:"), COLOR_YELLOW, FontStyle{}, NormalFont);
     combo = addComboBox(ID_cbGoals, DrawPoint(600, 340), Extent(180, 20), TextureColor::Grey, NormalFont, 100,
@@ -332,6 +453,37 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
         }
     }
 
+    // s25coop: a loaded splitscreen game brings its local players back to their own slots;
+    // without this they stay idle AIs and the tribes they played stand still.
+    if(lobbyController && isSinglePlayer() && gameLobby_->isSavegame() && !GAMECLIENT.isAIBattleModeOn()
+       && GAMECLIENT.GetAdditionalLocalPlayers().empty())
+        GAMECLIENT.SetAdditionalLocalPlayers(frontend::LocalSeats::FormerLocalPlayers(*gameLobby_, localPlayerId_));
+
+    // Angeforderte zusaetzliche lokale Spieler (Splitscreen) festnageln. NACH der
+    // Standardbelegung oben, damit die Default-KI ueberschrieben wird - und auch fuer
+    // Savegames, die der Block oben ueberspringt.
+    if(!GAMECLIENT.GetAdditionalLocalPlayers().empty())
+    {
+        const std::vector<uint8_t> localPlayers = GAMECLIENT.GetAdditionalLocalPlayers();
+        std::string err;
+        if(!lobbyController)
+            err = _("Additional local players require hosting the game");
+        else
+            err = GameClient::ValidateAdditionalLocalPlayers(*gameLobby_, localPlayerId_, localPlayers,
+                                                             GAMECLIENT.isAIBattleModeOn());
+        if(err.empty())
+            GameClient::ApplyAdditionalLocalPlayers(*lobbyController, localPlayers);
+        else
+        {
+            // Harter Abbruch statt stiller Degradierung zum Einzelspieler.
+            // ID_mbError fuehrt in msgMsgBoxResult zu GAMECLIENT.Stop() + goBack().
+            LOG.write("dskGameLobby: local player setup failed: %1%\n") % err;
+            WINDOWMANAGER.showAfterSwitch(
+              std::make_unique<iwMsgbox>(_("Error"), _("Could not set up local players:\n") + err, this,
+                                         MsgboxButton::Ok, MsgboxIcon::ExclamationRed, ID_mbError));
+        }
+    }
+
     // Alle Spielercontrols erstellen
     for(unsigned i = 0; i < gameLobby_->getNumPlayers(); i++)
         updatePlayerRow(i);
@@ -346,7 +498,13 @@ dskGameLobby::dskGameLobby(ServerType serverType, std::shared_ptr<GameLobby> gam
             bt->setPos(DrawPoint(bt->getPos().x, rowPos));
         }
     }
+    // Der Zuordnungsbildschirm. NACH den Spielerreihen, damit er ihre Beschriftung schon
+    // aktualisieren kann, und nach der Uebernahme von --local-players oben, damit er deren
+    // Sitze anzeigt statt sie zu ueberschreiben.
+    CreateSeatPanel();
+
     CI_GGSChanged(gameLobby_->getSettings());
+    UpdateCoopRow();
 
     if(serverType == ServerType::Lobby && lobbyClient_ && lobbyClient_->isLoggedIn())
     {
@@ -400,6 +558,467 @@ void dskGameLobby::setActive(bool activate /*= true*/)
             lua.reset();
         }
     }
+    if(activate && !joinedPartyHandled_)
+    {
+        joinedPartyHandled_ = true;
+        SeatJoinedParty();
+    }
+}
+
+// ---------------------------------------------------------------------------------------------
+// Der Zuordnungsbildschirm: wer sitzt auf welchem Platz vor dem Fernseher?
+//
+// Es fehlt hier KEIN Spielmechanismus. GameClient::SetAdditionalLocalPlayers,
+// ValidateAdditionalLocalPlayers und ApplyAdditionalLocalPlayers gibt es seit Phase 1; bis
+// hierher konnte sie nur die Kommandozeile fuellen (--local-players). Was fehlte, war die
+// Bedienung - und damit die Erreichbarkeit vom Sofa aus.
+// ---------------------------------------------------------------------------------------------
+
+bool dskGameLobby::AreLocalSeatsAvailable() const
+{
+    // Genau die Bedingungen, unter denen ValidateAdditionalLocalPlayers zustimmen kann.
+    // s25coop: savegames included (2026-10-02: a started splitscreen game could not be
+    // continued with the same players). Who sat where is not guessed: the slots of the former
+    // local players are seated again in the constructor (formerLocalPlayers), and a save without
+    // any was played "together", which takes no slot at all.
+    return lobbyController && isSinglePlayer() && gameLobby_ && gameLobby_->isHost() && !GAMECLIENT.isAIBattleModeOn();
+}
+
+void dskGameLobby::CreateSeatPanel()
+{
+    seats_.clear();
+    if(!AreLocalSeatsAvailable())
+        return;
+
+    const unsigned numPlayers = gameLobby_->getNumPlayers();
+    // s25coop: a campaign has one human side, and a one-player map has nothing else - there every seat
+    // plays the host's tribe
+    if(GAMECLIENT.IsHostingCampaign() || numPlayers < 2)
+        seatsTogether_ = true;
+    // s25coop: in a savegame the other slots are tribes already on the map (often a campaign's
+    // enemies); only a save that was played in own slots starts in that mode again
+    else if(gameLobby_->isSavegame() && !getCtrl<ctrlCheck>(ID_chkSeatsTogether))
+        seatsTogether_ = GAMECLIENT.GetAdditionalLocalPlayers().empty();
+    if(!getCtrl<ctrlCheck>(ID_chkSeatsTogether))
+    {
+        // Keep the seat mode in the local-only panel, clear of the game settings on the right.
+        auto* chk = addCheckBox(ID_chkSeatsTogether, DrawPoint(20, 560), Extent(360, 26), TextureColor::Grey,
+                                _("Play one tribe together"), NormalFont, false);
+        chk->setChecked(seatsTogether_);
+        chk->setReadOnly(GAMECLIENT.IsHostingCampaign() || numPlayers < 2);
+    }
+    seats_.Build(*gameLobby_, *lobbyController, WINDOWMANAGER.GetPadInput().GetRouter(), localPlayerId_,
+                 seatsTogether_);
+    if(seats_.empty())
+        return;
+    seatLabels_.assign(seats_.size(), SeatCardLabel{});
+
+    // Der Platz unter der Spielertabelle ist im Einzelspieler frei: die Chatcontrols entstehen
+    // nur, wenn !isSinglePlayer(), und den Zuordnungsbildschirm gibt es nur dort.
+    addText(ID_txtSeats, DrawPoint(20, 318),
+            seatsTogether_ ? _("Splitscreen seats (gamepad), one tribe:") : _("Splitscreen seats (gamepad):"),
+            COLOR_YELLOW, FontStyle{}, NormalFont);
+    for(unsigned i = 0; i < seats_.size(); ++i)
+    {
+        const DrawPoint pos(20 + static_cast<int>(i % 2) * 190, 334 + static_cast<int>(i / 2) * 112);
+        addCtrl(std::make_unique<ctrlLobbyPlayerCard>(this, ID_btSeat + i, pos, Extent(180, 108), NormalFont,
+                                                      LobbyPlayerCardModel(i, SeatCardSnapshot(i))));
+    }
+    UpdateSeatPanel();
+}
+
+void dskGameLobby::SeatJoinedParty()
+{
+    if(frontend::GetMenuStyle() != frontend::MenuStyle::FrontEnd || !AreLocalSeatsAvailable())
+        return;
+    auto& input = WINDOWMANAGER.GetPadInput();
+    auto& router = input.GetRouter();
+    std::vector<PadDeviceId> members;
+    for(const auto device : input.GetParty().Members())
+    {
+        if(router.HasDevice(device))
+            members.push_back(device);
+    }
+    if(members.empty())
+        return;
+
+    // A loaded tribe is shared by the joined party; saved enemy AIs are not new human slots.
+    if(gameLobby_->isSavegame())
+        SetSeatsTogether(true);
+    if(seats_.empty() && members.size() == 1u)
+    {
+        router.AssignSlot(members.front(), 0);
+        return;
+    }
+    // Lua's settings-ready callback may have closed a slot since the cards were constructed.
+    if(seats_.PartyNeedsMoreSeats(members))
+    {
+        joinedPartyNeedsSeats_ = true;
+        WINDOWMANAGER.show(std::make_unique<iwMsgbox>(
+          _("Not enough seats"), _("Choose 'Play one tribe together' to give every joined controller a seat."), this,
+          MsgboxButton::Ok, MsgboxIcon::ExclamationRed));
+        return;
+    }
+
+    // Home temporarily has only one navigation slot. Restore capacity before binding guests.
+    joinedPartyNeedsSeats_ = false;
+    router.SetNumSlots(GetNumPadSlots());
+    seats_.SeatParty(members);
+    ShowAppliedSeats();
+}
+
+void dskGameLobby::SetSeatsTogether(const bool together)
+{
+    if(together == seatsTogether_)
+        return;
+    // Everybody stands up first, in the old mode, so the slots taken for own-slot seats get back
+    // what was there before
+    seats_.StandAll();
+    ShowAppliedSeats();
+    for(unsigned i = 0; i < seats_.size(); ++i)
+        deleteCtrl(ID_btSeat + i);
+    deleteCtrl(ID_txtSeats);
+    seatsTogether_ = together;
+    getCtrl<ctrlCheck>(ID_chkSeatsTogether)->setChecked(together);
+    GAMECLIENT.SetSharedLocalViews(0);
+    CreateSeatPanel();
+    if(joinedPartyNeedsSeats_)
+        SeatJoinedParty();
+}
+
+void dskGameLobby::UpdateSeatPanel()
+{
+    if(seats_.empty())
+        return;
+    // DER ZUORDNUNGSBILDSCHIRM GEHOERT DEM PAD. Steckt keins, blieben hier Knoepfe stehen, die
+    // auf einen Mausklick ABSICHTLICH nichts tun - OnSeatButton verwirft jede Betaetigung ohne
+    // handelndes Geraet, weil ein Sitzplatz ohne Pad ein Spieler ohne Eingabegeraet waere.
+    // Sichtbar und wirkungslos ist davon die schlechtere Haelfte: es laedt zu der Annahme ein,
+    // hier sei etwas kaputt. Die Karten erscheinen also, sobald ein Pad steckt, und
+    // verschwinden wieder, wenn das letzte abgezogen wird.
+    //
+    // Gefragt wird "steckt" und nicht "wird benutzt": wer sein Pad gerade erst in die Hand
+    // nimmt, soll die Karten schon sehen und sie nicht erst durch einen Knopfdruck ins Leere
+    // herbeirufen muessen. Die Sichtbarkeit wird ausserdem in GetPadEntryCtrl nachgezogen -
+    // der Einstiegsfokus eines Pads laeuft ueber FocusPath::Collect, und das ueberspringt
+    // unsichtbare Controls (input/FocusPath.cpp).
+    const bool visible = WINDOWMANAGER.GetPadInput().GetRouter().GetNumDevices() > 0;
+    if(auto* txt = getCtrl<Window>(ID_txtSeats))
+        txt->setVisible(visible);
+    if(auto* chk = getCtrl<Window>(ID_chkSeatsTogether))
+        chk->setVisible(visible);
+    const bool sharedCursors = seatsTogether_ && seats_.NumTaken() > 1;
+    unsigned viewIndex = 0;
+    for(unsigned i = 0; i < seats_.size(); ++i)
+    {
+        auto* bt = getCtrl<ctrlLobbyPlayerCard>(ID_btSeat + i);
+        if(!bt)
+            continue;
+        bt->setVisible(visible);
+        const frontend::LocalSeats::Seat& seat = seats_[i];
+        bt->GetModel().UpdateSnapshot(SeatCardSnapshot(i));
+        bt->SetJoined(seat.taken);
+        bt->SetCursorColor(sharedCursors && seat.taken ? std::optional<unsigned>(
+                             LocalViewColor(viewIndex, bt->GetModel().GetSnapshot().values.color, true)) :
+                                                         std::nullopt);
+        if(seat.taken)
+            ++viewIndex;
+        SeatCardKind kind;
+        unsigned value = 0;
+        if(i == 0)
+            kind = SeatCardKind::Host;
+        else if(!seats_.IsJoinable(i))
+            kind = SeatCardKind::Closed;
+        else if(!seat.taken)
+            kind = SeatCardKind::Free;
+        else if(seat.device == InvalidPadDevice)
+        {
+            kind = SeatCardKind::Slot;
+            value = seat.playerId;
+        } else
+        {
+            kind = SeatCardKind::Pad;
+            value = static_cast<unsigned>(seat.device);
+        }
+        // msgPaintBefore laeuft je Frame. Solange sich daran nichts aendert, entsteht hier
+        // keine Zeichenkette.
+        SeatCardLabel& label = seatLabels_[i];
+        if(label.valid && label.kind == kind && label.value == value)
+            continue;
+        label.kind = kind;
+        label.value = value;
+        label.valid = true;
+        std::string text;
+        switch(kind)
+        {
+            case SeatCardKind::Host: text = helpers::format(_("Seat %1%: host"), i + 1); break;
+            case SeatCardKind::Closed: text = helpers::format(_("Seat %1%: closed"), i + 1); break;
+            case SeatCardKind::Free: text = helpers::format(_("Seat %1%: press A to join"), i + 1); break;
+            case SeatCardKind::Slot: text = helpers::format(_("Seat %1%: slot %2%"), i + 1, value + 1); break;
+            case SeatCardKind::Pad: text = helpers::format(_("Seat %1%: pad %2%"), i + 1, value); break;
+        }
+        bt->setText(text);
+    }
+}
+
+LobbyPlayerCardModel::Snapshot dskGameLobby::SeatCardSnapshot(const unsigned seat) const
+{
+    const auto& localSeat = seats_[seat];
+    const auto& player = gameLobby_->getPlayer(localSeat.playerId);
+    LobbyPlayerCardModel::Snapshot snapshot{{player.color, player.nation, player.team, seatsTogether_}, {}, {}};
+    for(unsigned id = 0; id < gameLobby_->getNumPlayers(); ++id)
+    {
+        const auto& other = gameLobby_->getPlayer(id);
+        if(id != localSeat.playerId && other.isUsed())
+            snapshot.takenColors.push_back(other.color);
+    }
+    std::string reason;
+    if(!localSeat.taken)
+        reason = _("Press A to join");
+    else if(gameLobby_->isSavegame())
+        reason = _("Saved game");
+    else if(seatsTogether_ && seat != 0)
+        reason = _("Shared tribe: host chooses");
+    else if(!AreLocalSeatsAvailable() || GAMECLIENT.IsCoopMember()
+            || (seat != 0 && (player.ps != PlayerState::AI || player.aiInfo.type != AI::Type::Dummy)))
+        reason = _("Seat unavailable");
+    constexpr std::array ownKeys = {"ownColor", "ownNation", "ownTeam"};
+    constexpr std::array aiKeys = {"aiColor", "aiNation", "aiTeam"};
+    for(unsigned row = 0; row < ownKeys.size(); ++row)
+    {
+        snapshot.lockReasons[row] = reason;
+        if(reason.empty() && lua && !lua->isChangeAllowed(seat == 0 ? ownKeys[row] : aiKeys[row], true))
+            snapshot.lockReasons[row] = _("Fixed by map script");
+    }
+    // Seat mode changes stand everybody up, so only the host may choose for the group.
+    snapshot.lockReasons[3] = seat != 0 ? _("Host chooses seat mode") : std::string();
+    if(GAMECLIENT.IsHostingCampaign() || gameLobby_->getNumPlayers() < 2)
+        snapshot.lockReasons[3] = _("One tribe required");
+    return snapshot;
+}
+
+bool dskGameLobby::HandleSeatCardInput(const unsigned slot, const PadButton button)
+{
+    if(seats_.empty())
+        return false;
+    auto& input = WINDOWMANAGER.GetPadInput();
+    auto& focus = input.GetFocus(slot);
+    const unsigned seat = slot == 0 ? 0 : seats_.SeatOfDevice(input.GetActingDevice());
+    if(seat >= seats_.size())
+    {
+        // A sitless pad may browse seats, but must never activate host/rule controls.
+        if(button == PadButton::A)
+        {
+            const auto* target = dynamic_cast<const ctrlLobbyPlayerCard*>(focus.GetFocused());
+            if(target)
+                OnSeatButton(target->GetModel().GetSeatId(), slot);
+            return true;
+        }
+        const auto* target = dynamic_cast<const ctrlLobbyPlayerCard*>(focus.GetFocused());
+        unsigned index = target ? target->GetModel().GetSeatId() : 1u;
+        if(button == PadButton::DpadLeft || button == PadButton::LeftShoulder)
+            index = index > 1 ? index - 1 : 1;
+        else if(button == PadButton::DpadRight || button == PadButton::RightShoulder)
+            index = std::min(index + 1, seats_.size() - 1);
+        else if(button == PadButton::DpadUp)
+            index = index > 2 ? index - 2 : 1;
+        else if(button == PadButton::DpadDown)
+            index = std::min(index + 2, seats_.size() - 1);
+        focus.FocusCtrl(getCtrl<Window>(ID_btSeat + index));
+        return true;
+    }
+    auto* card = getCtrl<ctrlLobbyPlayerCard>(ID_btSeat + seat);
+    if(slot == 0 && focus.GetFocused() != card)
+        return false; // Host shoulders leave the card for the ordinary rules/settings controls.
+    if(slot != 0)
+        focus.FocusCtrl(card);
+    UpdateSeatPanel();
+    switch(button)
+    {
+        case PadButton::DpadUp: card->GetModel().MoveRow(false); break;
+        case PadButton::DpadDown: card->GetModel().MoveRow(true); break;
+        case PadButton::DpadLeft: ApplySeatCardValue(seat, false); break;
+        case PadButton::DpadRight: ApplySeatCardValue(seat, true); break;
+        case PadButton::A: break;  // Changes apply on left/right; B is the existing stand-up action.
+        default: return slot != 0; // Guests cannot reach another seat or host settings via shoulders.
+    }
+    return true;
+}
+
+void dskGameLobby::ApplySeatCardValue(const unsigned seat, const bool forward)
+{
+    if(!AreLocalSeatsAvailable() || seat >= seats_.size())
+        return;
+    auto& model = getCtrl<ctrlLobbyPlayerCard>(ID_btSeat + seat)->GetModel();
+    // Re-read authority and availability immediately before sending; never accept a stale copied row.
+    model.UpdateSnapshot(SeatCardSnapshot(seat));
+    const auto proposal = model.ProposeValue(forward);
+    if(!proposal)
+        return;
+    const unsigned playerId = seats_[seat].playerId;
+    switch(model.GetRow())
+    {
+        case LobbyPlayerCardModel::Row::Color: lobbyController->setColor(playerId, proposal->color); break;
+        case LobbyPlayerCardModel::Row::Nation: lobbyController->setNation(playerId, proposal->nation); break;
+        case LobbyPlayerCardModel::Row::Team: lobbyController->setTeam(playerId, proposal->team); break;
+        case LobbyPlayerCardModel::Row::SharedTribe: SetSeatsTogether(proposal->sharedTribe); break;
+        case LobbyPlayerCardModel::Row::Profile: break; // only the party page has profiles
+    }
+    // The snapshot changes only on the real server broadcast, not on an optimistic local edit.
+}
+
+void dskGameLobby::OnSeatButton(const unsigned seat, const unsigned slot)
+{
+    if(seats_.Press(seat, WINDOWMANAGER.GetPadInput().GetActingDevice(), slot))
+        ShowAppliedSeats();
+}
+
+void dskGameLobby::ShowAppliedSeats()
+{
+    // Own slots change the players' rows (dummy AI on taken slots, restored state on left ones); shared views
+    // change no slot.
+    if(!seats_.IsTogether())
+    {
+        for(const auto& seat : seats_.get())
+            updatePlayerRow(seat.playerId);
+    }
+    UpdateSeatPanel();
+}
+
+void dskGameLobby::SyncSeatsWithGameState()
+{
+    if(seats_.Sync())
+        ShowAppliedSeats();
+}
+
+bool dskGameLobby::PrepareSeatsForStart()
+{
+    // The ordinary merge first, shown like every frame's; PrepareForStart repeats it, which then finds nothing.
+    SyncSeatsWithGameState();
+    if(seats_.PrepareForStart())
+        return true;
+    ShowAppliedSeats();
+    // Der Zustand ist damit repariert: derselbe Knopf startet beim naechsten Druck. Die
+    // Meldung sagt nur, warum ein Sitz leer geworden ist.
+    WINDOWMANAGER.show(std::make_unique<iwMsgbox>(_("Error"), clientErrorToStr(ClientError::LocalPlayerSetup), this,
+                                                  MsgboxButton::Ok, MsgboxIcon::ExclamationRed, ID_mbSeatsDropped));
+    return false;
+}
+
+unsigned dskGameLobby::GetNumPadSlots() const
+{
+    // Nur hier duerfen mehrere Pads gleichzeitig navigieren - anderswo waere das ein Wettlauf
+    // um den naechsten Desktopwechsel.
+    return seats_.empty() ? 1u : seats_.size();
+}
+
+bool dskGameLobby::Msg_PadCommand(const unsigned slot, const PadButton button)
+{
+    // Pump captures its root before dispatch. A previous button in this same batch may open a modal.
+    if(WINDOWMANAGER.getTopMostWindow())
+        return true;
+    if(button == PadButton::Start)
+    {
+        // BEFUND B. Start handelt fuer ALLE: er startet die Partie und bricht einen laufenden
+        // Countdown ab. Geprueft wurde bisher nur der CLIENT (isHost) - also ob DIESER RECHNER
+        // hostet -, nie der handelnde SLOT. Damit konnte jedes Gastpad die Partie fuer alle
+        // starten.
+        //
+        // Der Knopf gehoert dem Pad des HOSTPLATZES, und das ist Slot 0: Sitz 1 ist immer der
+        // Hostslot (CreateSeatPanel), und ApplyLocalSeats vergibt die uebrigen Ansichten erst
+        // ab 1. Dieselbe Klammer, mit der B ausdruecklich verhindert, dass ein sitzloses
+        // Zweitpad die Lobby fuer alle verlaesst - und Starten ist mindestens so folgenreich
+        // wie Verlassen.
+        //
+        // Ausserhalb des Zuordnungsbildschirms gibt es nur einen Slot (Desktop::GetNumPadSlots),
+        // dort ist slot immer 0: fuer jede andere Lobby aendert sich nichts.
+        if(slot == 0 && gameLobby_ && gameLobby_->isHost())
+        {
+            msgButtonClick(ID_btStartGame);
+            return true;
+        }
+        return false;
+    }
+    if(button != PadButton::B)
+        return HandleSeatCardInput(slot, button);
+
+    const unsigned mySeat = seats_.SeatOfDevice(WINDOWMANAGER.GetPadInput().GetActingDevice());
+    if(mySeat > 0 && mySeat < seats_.size())
+    {
+        OnSeatButton(mySeat, slot); // eigener Sitz -> aufstehen
+        return true;
+    }
+    if(slot != 0)
+        return false; // ein sitzloses Zweitpad soll die Partie nicht fuer alle verlassen
+    AskToLeave();
+    return true;
+}
+
+void dskGameLobby::AskToLeave()
+{
+    // BEFUND 3. "Return" haelt den Client an und raeumt die ganze Partievorbereitung ab -
+    // Karte, Addons, Voelker, Sitzverteilung. Es ist der einzige unwiderrufliche Knopf dieses
+    // Bildschirms.
+    //
+    // WARUM EINE RUECKFRAGE UND KEINE ANDERE BELEGUNG: B ist am Pad der Zurueckknopf, und er
+    // ist es ueberall - er schliesst Fenster, und wer sitzt, steht damit auf. Ihm hier
+    // ausgerechnet gar keine Bedeutung zu geben, waere die einzige Stelle, an der der gelernte
+    // Griff ins Leere geht; ihn wie bisher ohne Nachfrage durchzureichen, macht aus dem
+    // meistgedrueckten Knopf am Pad den gefaehrlichsten. Die Rueckfrage behaelt beides: die
+    // gelernte Bedeutung und den Weg nach draussen, der rein mit dem Pad begehbar bleibt.
+    //
+    // Der Fokus liegt dabei auf "Nein" (iwMsgbox::GetPadEntryCtrl, dieselbe Vorgabeantwort, auf
+    // die iwMsgbox auch den Mauszeiger stellt). Ein reflexhaftes B-dann-A bleibt damit in der
+    // Lobby; wer heraus will, muss den Fokus ausdruecklich bewegen.
+    //
+    // DER MAUSWEG BLEIBT UNVERAENDERT: der rote Knopf "Return" tut, was er immer getan hat.
+    // Er verlangt schon durch Zielen und Klicken eine Absicht, die ein Daumen auf B nicht hat.
+    // Eine zweite Frage kann von hier aus nicht entstehen: solange ein Fenster offen ist, geht
+    // B dorthin und erreicht Msg_PadCommand gar nicht (MenuPadInput::OnPadButton).
+    WINDOWMANAGER.show(std::make_unique<iwMsgbox>(_("Return"), _("Do you really want to leave this game?"), this,
+                                                  MsgboxButton::YesNo, MsgboxIcon::QuestionRed, ID_mbQuestionLeave));
+}
+
+Window* dskGameLobby::GetPadEntryCtrl(const unsigned slot)
+{
+    if(seats_.empty())
+        return nullptr;
+    if(slot == 0)
+    {
+        UpdateSeatPanel();
+        return getCtrl<Window>(ID_btSeat);
+    }
+    // Die Sitzkarten sind unsichtbar, solange kein Pad steckt (UpdateSeatPanel). Hier steckt
+    // gerade eins - und der Aufrufer sucht seinen Einstiegsfokus ueber FocusPath::Collect, das
+    // unsichtbare Controls ueberspringt. msgPaintBefore zieht die Sichtbarkeit erst NACH
+    // diesem Aufruf nach (WindowManager::Draw ruft PumpPadInput davor), also hier.
+    UpdateSeatPanel();
+    // Reassignment compacts view slots, but the same controller keeps its card and row immediately.
+    const auto& router = WINDOWMANAGER.GetPadInput().GetRouter();
+    for(unsigned i = 1; i < seats_.size(); ++i)
+    {
+        if(seats_[i].taken && seats_[i].device != InvalidPadDevice && router.GetSlot(seats_[i].device) == slot)
+            return getCtrl<Window>(ID_btSeat + i);
+    }
+    // Ein neu hinzukommendes Pad sieht seinen Beitritt dort, wo er stattfindet. Das ist die
+    // Uebersetzung von "Press A to join" (XR-115) in diese Oberflaeche - ohne sie laege der
+    // Fokus eines Beitretenden auf "Spiel starten".
+    //
+    // ZUERST ein Sitz, den --local-players belegt hat, der aber noch kein Pad steuert: die
+    // Kommandozeile hat ausdruecklich zwei lokale Spieler verlangt, also gehoert das erste Pad
+    // dorthin und nicht auf einen zusaetzlichen Platz.
+    for(unsigned i = 1; i < seats_.size(); ++i)
+    {
+        if(seats_[i].taken && seats_[i].device == InvalidPadDevice)
+            return getCtrl<Window>(ID_btSeat + i);
+    }
+    for(unsigned i = 1; i < seats_.size(); ++i)
+    {
+        // Ein vom Host geschlossener Slot ist kein Beitrittsangebot mehr.
+        if(!seats_[i].taken && seats_.IsJoinable(i))
+            return getCtrl<Window>(ID_btSeat + i);
+    }
+    return getCtrl<Window>(ID_btSeat + 1);
 }
 
 void dskGameLobby::updatePlayerRow(const unsigned row)
@@ -407,6 +1026,7 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
     const JoinPlayerInfo& player = gameLobby_->getPlayer(row);
 
     unsigned cy = 80 + row * 30;
+    const RowLayout layout = rowLayout(isSinglePlayer());
     TextureColor tc = (row & 1 ? TextureColor::Grey : TextureColor::Green2);
 
     // Alle Controls erstmal zerstören (die ganze Gruppe)
@@ -419,6 +1039,8 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
     {
         default: name.clear(); break;
         case PlayerState::Occupied:
+            name = coop::lobby::playerRowName(player.name, GAMECLIENT.GetCoopMembers(), row);
+            break;
         case PlayerState::AI: name = player.name; break;
         case PlayerState::Free: name = _("Open"); break;
         case PlayerState::Locked: name = _("Closed"); break;
@@ -436,9 +1058,9 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
 
     // Spielername, beim Hosts Spielerbuttons, aber nich beim ihm selber, er kann sich ja nich selber kicken!
     if(gameLobby_->isHost() && !player.isHost && isChangeAllowed("playerState"))
-        group->addTextButton(ID_btPlayerState, DrawPoint(30, cy), Extent(180, 22), tc, name, NormalFont);
+        group->addTextButton(ID_btPlayerState, DrawPoint(30, cy), Extent(layout.nameWidth, 22), tc, name, NormalFont);
     else
-        group->addTextDeepening(ID_btPlayerState, DrawPoint(30, cy), Extent(180, 22), tc, name, NormalFont,
+        group->addTextDeepening(ID_btPlayerState, DrawPoint(30, cy), Extent(layout.nameWidth, 22), tc, name, NormalFont,
                                 COLOR_YELLOW);
     auto* text = group->getCtrl<ctrlBaseText>(ID_btPlayerState);
 
@@ -450,15 +1072,17 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
     if(player.isUsed())
     {
         // If not in savegame -> Player can change own row and host can change AIs
-        const bool allowPlayerChange = ((gameLobby_->isHost() && player.ps == PlayerState::AI) || localPlayerId_ == row)
-                                       && !gameLobby_->isSavegame();
+        const bool allowPlayerChange =
+          ((gameLobby_->isHost() && player.ps == PlayerState::AI) || IsOwnRow(row)) && !gameLobby_->isSavegame();
         bool allowNationChange = allowPlayerChange;
         bool allowColorChange = allowPlayerChange;
         bool allowTeamChange = allowPlayerChange;
         bool allowPortraitChange = allowPlayerChange;
+        // Start goods are a handicap: the host may set them for everybody, a player for itself
+        bool allowStartWaresChange = (gameLobby_->isHost() || IsOwnRow(row)) && !gameLobby_->isSavegame();
         if(lua)
         {
-            if(localPlayerId_ == row)
+            if(IsOwnRow(row))
             {
                 allowNationChange &= lua->isChangeAllowed("ownNation", true);
                 allowColorChange &= lua->isChangeAllowed("ownColor", true);
@@ -471,41 +1095,53 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
                 allowTeamChange &= lua->isChangeAllowed("aiTeam", true);
                 allowPortraitChange &= lua->isChangeAllowed("aiPortrait", true);
             }
+            // A map that fixes the general settings (a campaign mission sets up its own goods) fixes these too
+            allowStartWaresChange &= lua->isChangeAllowed("general", true);
         }
 
         if(allowNationChange)
-            group->addTextButton(ID_btNation, DrawPoint(215, cy), Extent(95, 22), tc, _(NationNames[NATION_ORDER[0]]),
-                                 NormalFont);
+            group->addTextButton(ID_btNation, DrawPoint(215 + layout.shift, cy), Extent(95, 22), tc,
+                                 _(NationNames[NATION_ORDER[0]]), NormalFont);
         else
-            group->addTextDeepening(ID_btNation, DrawPoint(215, cy), Extent(95, 22), tc,
+            group->addTextDeepening(ID_btNation, DrawPoint(215 + layout.shift, cy), Extent(95, 22), tc,
                                     _(NationNames[NATION_ORDER[0]]), NormalFont, COLOR_YELLOW);
 
         const auto& portrait = Portraits[player.portraitIndex];
         if(allowPortraitChange)
-            group->addImageButton(ID_btPortrait, DrawPoint(315, cy), Extent(34, 22), tc,
+            group->addImageButton(ID_btPortrait, DrawPoint(315 + layout.shift, cy), Extent(34, 22), tc,
                                   LOADER.getImageN(portrait.resourceId, portrait.resourceIndex), _(portrait.name));
         else
-            group->addImageDeepening(ID_btPortrait, DrawPoint(315, cy), Extent(34, 22), tc,
+            group->addImageDeepening(ID_btPortrait, DrawPoint(315 + layout.shift, cy), Extent(34, 22), tc,
                                      LOADER.getImageN(portrait.resourceId, portrait.resourceIndex));
 
         if(allowColorChange)
-            group->addColorButton(ID_btColor, DrawPoint(354, cy), Extent(30, 22), tc, 0);
+            group->addColorButton(ID_btColor, DrawPoint(354 + layout.shift, cy), Extent(30, 22), tc, 0);
         else
-            group->addColorDeepening(ID_btColor, DrawPoint(354, cy), Extent(30, 22), tc, 0);
+            group->addColorDeepening(ID_btColor, DrawPoint(354 + layout.shift, cy), Extent(30, 22), tc, 0);
 
         if(allowTeamChange)
-            group->addTextButton(ID_btTeam, DrawPoint(394, cy), Extent(50, 22), tc, _("-"), NormalFont);
+            group->addTextButton(ID_btTeam, DrawPoint(394 + layout.shift, cy), Extent(50, 22), tc, _("-"), NormalFont);
         else
-            group->addTextDeepening(ID_btTeam, DrawPoint(394, cy), Extent(50, 22), tc, _("-"), NormalFont,
-                                    COLOR_YELLOW);
+            group->addTextDeepening(ID_btTeam, DrawPoint(394 + layout.shift, cy), Extent(50, 22), tc, _("-"),
+                                    NormalFont, COLOR_YELLOW);
+
+        if(!gameLobby_->isSavegame())
+        {
+            if(allowStartWaresChange)
+                group->addTextButton(ID_btStartWares, DrawPoint(layout.goodsX, cy), Extent(layout.goodsWidth, 22), tc,
+                                     "", NormalFont);
+            else
+                group->addTextDeepening(ID_btStartWares, DrawPoint(layout.goodsX, cy), Extent(layout.goodsWidth, 22),
+                                        tc, "", NormalFont, COLOR_YELLOW);
+        }
 
         // Ready (not for AIs and Host)
         if(player.ps == PlayerState::Occupied && !player.isHost)
-            group->addCheckBox(ID_chkReady, DrawPoint(464, cy), Extent(22, 22), tc, "", nullptr,
-                               (localPlayerId_ != row));
+            group->addCheckBox(ID_chkReady, DrawPoint(464 + layout.shift, cy), Extent(22, 22), tc, "", nullptr,
+                               !IsOwnRow(row));
 
-        ctrlVarDeepening* ping = group->addVarDeepening(ID_txtPing, DrawPoint(505, cy), Extent(50, 22), tc, _("%d"),
-                                                        NormalFont, COLOR_YELLOW, 1, &player.ping); //-V111
+        ctrlVarDeepening* ping = group->addVarDeepening(ID_txtPing, DrawPoint(500 + layout.shift, cy), Extent(40, 22),
+                                                        tc, _("%d"), NormalFont, COLOR_YELLOW, 1, &player.ping); //-V111
 
         // Move (not for Save games and Host)
         if(gameLobby_->isSavegame() && player.ps == PlayerState::Occupied)
@@ -533,6 +1169,7 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
         changeNation(row, player.nation);
         changePortrait(row, player.portraitIndex);
         changeTeam(row, player.team);
+        ChangeStartWares(row);
         changePing(row);
         changeReady(row, player.isReady);
         changeColor(row, player.color);
@@ -546,6 +1183,10 @@ void dskGameLobby::updatePlayerRow(const unsigned row)
 void dskGameLobby::msgPaintBefore()
 {
     Desktop::msgPaintBefore();
+    // Der Host kann einen Slot mit der Maus geschlossen oder umgestellt haben, ohne dass diese
+    // Sitzkarte davon erfahren haette, und ein Pad kann abgezogen worden sein.
+    SyncSeatsWithGameState();
+    UpdateSeatPanel();
     // Chatfenster Fokus geben
     if(!isSinglePlayer())
         getCtrl<ctrlEdit>(ID_edtChatMsg)->setFocus();
@@ -568,7 +1209,7 @@ void dskGameLobby::msgGroupButtonClick(const unsigned group_id, const unsigned c
         {
             setPlayerReady(playerId, false);
 
-            if(playerId == localPlayerId_ || gameLobby_->isHost())
+            if(IsOwnRow(playerId) || gameLobby_->isHost())
             {
                 JoinPlayerInfo& player = gameLobby_->getPlayer(playerId);
                 player.nation = nextNation(player.nation);
@@ -585,7 +1226,7 @@ void dskGameLobby::msgGroupButtonClick(const unsigned group_id, const unsigned c
         {
             setPlayerReady(playerId, false);
 
-            if(playerId == localPlayerId_ || gameLobby_->isHost())
+            if(IsOwnRow(playerId) || gameLobby_->isHost())
             {
                 JoinPlayerInfo& player = gameLobby_->getPlayer(playerId);
                 player.portraitIndex = (player.portraitIndex + 1) % Portraits.size();
@@ -602,7 +1243,7 @@ void dskGameLobby::msgGroupButtonClick(const unsigned group_id, const unsigned c
         {
             setPlayerReady(playerId, false);
 
-            if(playerId == localPlayerId_ || gameLobby_->isHost())
+            if(IsOwnRow(playerId) || gameLobby_->isHost())
             {
                 // Get colors used by other players
                 std::set<unsigned> takenColors;
@@ -636,11 +1277,28 @@ void dskGameLobby::msgGroupButtonClick(const unsigned group_id, const unsigned c
         }
         break;
 
+        case ID_btStartWares:
+        {
+            setPlayerReady(playerId, false);
+
+            if(IsOwnRow(playerId) || gameLobby_->isHost())
+            {
+                JoinPlayerInfo& player = gameLobby_->getPlayer(playerId);
+                player.startWares = nextStartWares(player.startWares);
+                if(gameLobby_->isHost())
+                    lobbyController->SetStartWares(playerId, player.startWares);
+                else
+                    GAMECLIENT.Command_SetStartWares(player.startWares);
+                ChangeStartWares(playerId);
+            }
+        }
+        break;
+
         case ID_btTeam:
         {
             setPlayerReady(playerId, false);
 
-            if(playerId == localPlayerId_ || gameLobby_->isHost())
+            if(IsOwnRow(playerId) || gameLobby_->isHost())
             {
                 JoinPlayerInfo& player = gameLobby_->getPlayer(playerId);
                 player.team = nextEnumValue(player.team);
@@ -691,7 +1349,7 @@ void dskGameLobby::msgGroupComboSelectItem(const unsigned group_id, const unsign
 void dskGameLobby::goBack()
 {
     if(isSinglePlayer())
-        WINDOWMANAGER.switchTo(std::make_unique<dskSinglePlayer>());
+        WINDOWMANAGER.switchTo(frontend::SinglePlayerMenu());
     else if(serverType == ServerType::LAN)
         WINDOWMANAGER.switchTo(std::make_unique<dskLAN>());
     else if(serverType == ServerType::Lobby && lobbyClient_ && lobbyClient_->isLoggedIn())
@@ -707,6 +1365,18 @@ bool dskGameLobby::isChangeAllowed(const std::string& setting) const
 
 void dskGameLobby::msgButtonClick(const unsigned ctrl_id)
 {
+    if(ctrl_id >= ID_btSeat && ctrl_id < ID_btSeat + MAX_VIEWPORTS)
+    {
+        // Der HANDELNDE SLOT kommt aus der Klammer, unter der der WindowManager den Knopfdruck
+        // zustellt (MenuPadInput::GetActingSlot) - dieselbe Bauform, mit der auch der
+        // Fensterbesitz ohne Aenderung an 100+ Erzeugungsstellen auskommt. Ein MAUSKLICK auf
+        // eine Sitzkarte laeuft ohne diese Klammer und wird in OnSeatButton verworfen: ein
+        // Sitzplatz ohne Pad waere ein Spieler ohne Eingabegeraet.
+        const auto device = WINDOWMANAGER.GetPadInput().GetActingDevice();
+        if(seats_.SeatOfDevice(device) == seats_.size())
+            OnSeatButton(ctrl_id - ID_btSeat, WINDOWMANAGER.GetPadInput().GetActingSlot());
+        return;
+    }
     if(ctrl_id >= ID_btSwap && ctrl_id < ID_btSwap + MAX_PLAYERS)
     {
         unsigned targetPlayer = ctrl_id - ID_btSwap;
@@ -716,6 +1386,22 @@ void dskGameLobby::msgButtonClick(const unsigned ctrl_id)
     }
     switch(ctrl_id)
     {
+        case ID_btPlayerCards: WINDOWMANAGER.replaceWindow(std::make_unique<iwLobbyPlayerCards>(gameLobby_)); break;
+        case ID_btCoop:
+        {
+            const auto selection = getCtrl<ctrlComboBox>(ID_cbCoop)->getSelection();
+            if(!selection || *selection >= coopChoices_.size())
+                break;
+            if(gameLobby_->isHost())
+                lobbyController->KickCoopMember(coopChoices_[*selection]);
+            else
+            {
+                GAMECLIENT.JoinCoopMember(static_cast<uint8_t>(coopChoices_[*selection]));
+                // Disabled until the server answered
+                UpdateCoopRow();
+            }
+        }
+        break;
         case ID_btReturn:
             GAMECLIENT.stop();
             goBack();
@@ -727,6 +1413,8 @@ void dskGameLobby::msgButtonClick(const unsigned ctrl_id)
             if(gameLobby_->isHost())
             {
                 if(!checkOptions())
+                    return;
+                if(!PrepareSeatsForStart())
                     return;
 
                 setPlayerReady(localPlayerId_, true);
@@ -747,7 +1435,9 @@ void dskGameLobby::msgButtonClick(const unsigned ctrl_id)
         break;
         case ID_btSettings: // Addons
         {
-            if(auto* wnd = WINDOWMANAGER.findNonModalWindow(CGI_ADDONS))
+            // Lobbyfenster gehoeren keiner Ansicht - hier gibt es noch keine Partie und keine
+            // lokalen Spieler.
+            if(auto* wnd = WINDOWMANAGER.findNonModalWindow(CGI_ADDONS, SHARED_WINDOW_OWNER))
                 wnd->close();
             else
             {
@@ -849,6 +1539,12 @@ void dskGameLobby::msgMsgBoxResult(const unsigned msgbox_id, const MsgboxResult 
             goBack();
         }
         break;
+        case ID_mbQuestionLeave:
+        {
+            if(mbr == MsgboxResult::Yes)
+                msgButtonClick(ID_btReturn);
+        }
+        break;
         case CGI_ADDONS: // addon-window applied settings?
         {
             if(mbr == MsgboxResult::Yes)
@@ -909,6 +1605,11 @@ void dskGameLobby::msgCheckboxChange(const unsigned ctrl_id, const bool /*checke
     switch(ctrl_id)
     {
         default: break;
+        case ID_chkSeatsTogether: SetSeatsTogether(getCtrl<ctrlCheck>(ID_chkSeatsTogether)->isChecked()); break;
+        case ID_chkCoopMembers:
+            if(gameLobby_->isHost())
+                lobbyController->SetCoopMembersAllowed(getCtrl<ctrlCheck>(ID_chkCoopMembers)->isChecked());
+            break;
         case ID_chkSharedView:
         case ID_chkLockTeams:
         case ID_chkRandomSpawn:
@@ -965,13 +1666,31 @@ void dskGameLobby::changeTeam(const unsigned player, const Team team)
     getCtrl<ctrlGroup>(ID_grpPlayerStart + player)->getCtrl<ctrlBaseText>(ID_btTeam)->setText(teams[team]);
 }
 
+void dskGameLobby::ChangeStartWares(const unsigned player)
+{
+    auto* ctrl = getCtrl<ctrlGroup>(ID_grpPlayerStart + player)->getCtrl<ctrlBaseText>(ID_btStartWares);
+    if(!ctrl)
+        return;
+    const std::optional<StartWares> startWares = gameLobby_->getPlayer(player).startWares;
+    const bool narrow = rowLayout(isSinglePlayer()).goodsWidth < 90;
+    std::string text = _("Default");
+    if(startWares)
+        text = narrow ? startWaresShortName(*startWares) : startWaresName(*startWares);
+    ctrl->setText(text);
+    if(auto* button = getCtrl<ctrlGroup>(ID_grpPlayerStart + player)->getCtrl<ctrlTextButton>(ID_btStartWares))
+    {
+        button->setTooltip(_("Goods at start for this player: ")
+                           + (startWares ? startWaresName(*startWares) : _("as set for the game")));
+    }
+}
+
 void dskGameLobby::changeReady(const unsigned player, const bool ready)
 {
     auto* check = getCtrl<ctrlGroup>(ID_grpPlayerStart + player)->getCtrl<ctrlCheck>(ID_chkReady);
     if(check)
         check->setChecked(ready);
 
-    if(player == localPlayerId_)
+    if(IsOwnRow(player))
     {
         auto* start = getCtrl<ctrlTextButton>(ID_btStartGame);
         if(gameLobby_->isHost())
@@ -1022,7 +1741,7 @@ void dskGameLobby::changeColor(const unsigned player, const unsigned color)
 
 void dskGameLobby::setPlayerReady(unsigned char player, bool ready)
 {
-    if(player != localPlayerId_)
+    if(!IsOwnRow(player))
         return;
     if(gameLobby_->isHost())
         ready = true;
@@ -1037,6 +1756,8 @@ void dskGameLobby::setPlayerReady(unsigned char player, bool ready)
 void dskGameLobby::CI_NewPlayer(const unsigned playerId)
 {
     updatePlayerRow(playerId);
+    // Whom we may play together with
+    UpdateCoopRow();
 
     if(lua && gameLobby_->isHost())
         lua->eventPlayerJoined(playerId);
@@ -1045,6 +1766,7 @@ void dskGameLobby::CI_NewPlayer(const unsigned playerId)
 void dskGameLobby::CI_PlayerLeft(const unsigned playerId)
 {
     updatePlayerRow(playerId);
+    UpdateCoopRow();
     if(lua && gameLobby_->isHost())
         lua->eventPlayerLeft(playerId);
 }
@@ -1057,6 +1779,8 @@ void dskGameLobby::CI_GameLoading(std::shared_ptr<Game> game)
 void dskGameLobby::CI_PlayerDataChanged(unsigned playerId)
 {
     updatePlayerRow(playerId);
+    // A slot may have become (or stopped being) a human player, or a name changed
+    UpdateCoopRow();
 }
 
 void dskGameLobby::CI_PingChanged(const unsigned playerId, const unsigned short /*ping*/)
@@ -1079,9 +1803,103 @@ void dskGameLobby::CI_PlayersSwapped(const unsigned player1, const unsigned play
         localPlayerId_ = player2;
     else if(localPlayerId_ == player2)
         localPlayerId_ = player1;
+    // BEFUND D: the seats follow their players (frontend::LocalSeats::OnPlayersSwapped).
+    seats_.OnPlayersSwapped(player1, player2);
     // Spieler wurden vertauscht, beide Reihen updaten
     updatePlayerRow(player1);
     updatePlayerRow(player2);
+    // Candidates and the leaders' names moved with the slots
+    UpdateCoopRow();
+}
+
+bool dskGameLobby::IsOwnRow(unsigned row) const
+{
+    return row == localPlayerId_ && !GAMECLIENT.IsCoopMember();
+}
+
+void dskGameLobby::CI_CoopMembersChanged()
+{
+    // Our own role may have changed: after switching we act for the player we joined
+    if(GAMECLIENT.IsCoopMember())
+        localPlayerId_ = GAMECLIENT.getPlayerId();
+    for(unsigned i = 0; i < gameLobby_->getNumPlayers(); i++)
+        updatePlayerRow(i);
+    UpdateCoopRow();
+}
+
+void dskGameLobby::UpdateCoopRow()
+{
+    if(isSinglePlayer())
+        return;
+    // Rebuilt whenever a player changes: keep what was chosen if it is still there
+    std::optional<unsigned> chosen;
+    if(const auto* oldCombo = getCtrl<ctrlComboBox>(ID_cbCoop))
+    {
+        const auto& selection = oldCombo->getSelection();
+        if(selection && *selection < coopChoices_.size())
+            chosen = coopChoices_[*selection];
+    }
+    deleteCtrl(ID_txtCoop);
+    deleteCtrl(ID_cbCoop);
+    deleteCtrl(ID_btCoop);
+    coopChoices_.clear();
+
+    const std::vector<CoopMemberInfo>& members = GAMECLIENT.GetCoopMembers();
+    const bool allowed = GAMECLIENT.AreCoopMembersAllowed();
+    getCtrl<ctrlCheck>(ID_chkCoopMembers)->setChecked(allowed);
+    // A member has no ready state of its own; the game starts when the players are ready
+    getCtrl<Window>(ID_btStartGame)->setVisible(!GAMECLIENT.IsCoopMember());
+
+    const DrawPoint rowPos(20, 320);
+    if(GAMECLIENT.IsCoopMember())
+    {
+        addTextDeepening(ID_txtCoop, rowPos, Extent(360, 22), TextureColor::Grey,
+                         helpers::format(_("You play together with %1%"), gameLobby_->getPlayer(localPlayerId_).name),
+                         NormalFont, COLOR_YELLOW);
+        return;
+    }
+    std::vector<std::string> items;
+    std::string emptyText;
+    if(gameLobby_->isHost())
+    {
+        for(const CoopMemberInfo& member : members)
+        {
+            items.push_back(coop::lobby::memberLabel(*gameLobby_, member));
+            coopChoices_.push_back(member.id);
+        }
+        emptyText = allowed ? _("No co-players yet") : _("Co-players are not allowed");
+    } else if(allowed)
+    {
+        for(const unsigned player : coop::lobby::leaderCandidates(*gameLobby_, localPlayerId_))
+        {
+            items.push_back(helpers::format(_("Play %1%'s tribe"), gameLobby_->getPlayer(player).name));
+            coopChoices_.push_back(player);
+        }
+        emptyText = _("Nobody to play together with");
+    } else
+        emptyText = _("Co-players are not allowed");
+    if(items.empty())
+        items.push_back(emptyText);
+
+    ctrlComboBox* combo =
+      addComboBox(ID_cbCoop, rowPos, Extent(250, 22), TextureColor::Grey, NormalFont, 100, coopChoices_.empty());
+    for(const std::string& item : items)
+        combo->addItem(item);
+    const auto itChosen = std::find(coopChoices_.begin(), coopChoices_.end(), chosen.value_or(~0u));
+    combo->setSelection(itChosen == coopChoices_.end() ? 0 : static_cast<unsigned>(itChosen - coopChoices_.begin()));
+    const DrawPoint buttonPos(275, 320);
+    const Extent buttonSize(105, 22);
+    ctrlButton* button;
+    if(gameLobby_->isHost())
+    {
+        button = addTextButton(ID_btCoop, buttonPos, buttonSize, TextureColor::Red1, _("Remove"), NormalFont,
+                               _("Send the chosen co-player away"));
+    } else
+    {
+        button = addTextButton(ID_btCoop, buttonPos, buttonSize, TextureColor::Green2, _("Join"), NormalFont,
+                               _("Give up your own slot and play the chosen player's tribe together with them"));
+    }
+    button->setEnabled(!coopChoices_.empty() && !GAMECLIENT.IsCoopSwitchPending());
 }
 
 void dskGameLobby::CI_GGSChanged(const GlobalGameSettings& /*ggs*/)

@@ -95,7 +95,7 @@ iwTransport::iwTransport(const GameWorldViewer& gwv, GameCommandFactory& gcFacto
                                                            {84, 263}}};
 
     // Get current transport order
-    fillTransportOrder(GAMECLIENT.visual_settings.transport_order);
+    fillTransportOrder(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).transport_order);
 
     // Einstellungen festlegen
     for(unsigned char i = 0; i < pendingOrder.size(); ++i)
@@ -106,11 +106,16 @@ iwTransport::iwTransport(const GameWorldViewer& gwv, GameCommandFactory& gcFacto
     group->setSelection(0);
 }
 
+unsigned iwTransport::GetSettingsPlayer() const
+{
+    return gwv.getPlayerId();
+}
+
 void iwTransport::transmitSettings()
 {
     if(GAMECLIENT.isReplayModeOn())
         return;
-    if(settings_changed)
+    if(HasPendingSettings())
     {
         TransportOrders transmitPendingTransportOrder;
         unsigned i = 0;
@@ -128,8 +133,8 @@ void iwTransport::transmitSettings()
         // Daten übertragen
         if(gcFactory.ChangeTransport(transmitPendingTransportOrder))
         {
-            GAMECLIENT.visual_settings.transport_order = transmitPendingTransportOrder;
-            settings_changed = false;
+            GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).transport_order = transmitPendingTransportOrder;
+            OnSettingsTransmitted();
         }
     }
 }
@@ -152,7 +157,7 @@ void iwTransport::msgButtonClick(const unsigned ctrl_id)
         {
             auto* group = getCtrl<ctrlOptionGroup>(6);
 
-            fillTransportOrder(GAMECLIENT.default_settings.transport_order);
+            fillTransportOrder(GAMECLIENT.GetDefaultSettings(gwv.getPlayerId()).transport_order);
             for(unsigned char i = 0; i < pendingOrder.size(); ++i)
             {
                 const auto& data = buttonData[pendingOrder[i]];
@@ -160,7 +165,7 @@ void iwTransport::msgButtonClick(const unsigned ctrl_id)
                 group->getCtrl<ctrlImageButton>(i)->setTooltip(_(data.tooltip));
             }
 
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
         case 2: // ganz hoch
@@ -178,7 +183,7 @@ void iwTransport::msgButtonClick(const unsigned ctrl_id)
                 group->setSelection(group->getSelection() - 1);
             }
 
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
         case 3: // hoch
@@ -196,7 +201,7 @@ void iwTransport::msgButtonClick(const unsigned ctrl_id)
                 group->setSelection(group->getSelection() - 1);
             }
 
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
         case 4: // runter
@@ -214,7 +219,7 @@ void iwTransport::msgButtonClick(const unsigned ctrl_id)
                 group->setSelection(group->getSelection() + 1);
             }
 
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
         case 5: // ganz runter
@@ -232,7 +237,7 @@ void iwTransport::msgButtonClick(const unsigned ctrl_id)
                 group->setSelection(group->getSelection() + 1);
             }
 
-            settings_changed = true;
+            MarkSettingsChanged();
         }
         break;
     }
@@ -241,10 +246,9 @@ void iwTransport::msgButtonClick(const unsigned ctrl_id)
 void iwTransport::updateSettings()
 {
     if(GAMECLIENT.isReplayModeOn())
-    {
-        gwv.getPlayer().fillVisualSettings(GAMECLIENT.visual_settings);
-        fillTransportOrder(GAMECLIENT.visual_settings.transport_order);
-    }
+        gwv.getPlayer().fillVisualSettings(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()));
+    // Live too: another view on the same player may have just transmitted a new order.
+    fillTransportOrder(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).transport_order);
     auto* group = getCtrl<ctrlOptionGroup>(6);
 
     // Einstellungen festlegen

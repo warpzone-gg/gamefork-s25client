@@ -3,6 +3,8 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "iwSave.h"
+#include "drivers/VideoDriverWrapper.h"
+#include <algorithm>
 #include "ListDir.h"
 #include "Loader.h"
 #include "RttrConfig.h"
@@ -14,6 +16,7 @@
 #include "controls/ctrlEdit.h"
 #include "controls/ctrlTable.h"
 #include "controls/ctrlText.h"
+#include "coop/CoopLobby.h"
 #include "desktops/dskLobby.h"
 #include "files.h"
 #include "helpers/make_array.h"
@@ -21,6 +24,7 @@
 #include "iwConnecting.h"
 #include "iwMsgbox.h"
 #include "network/GameClient.h"
+#include "network/GameServer.h"
 #include "gameData/GameConsts.h"
 #include "gameData/const_gui_ids.h"
 #include "liblobby/LobbyClient.h"
@@ -44,15 +48,19 @@ constexpr std::array AUTO_SAVE_INTERVALS{1min, 5min, 10min, 15min, 30min, 60min,
 } // namespace
 
 iwSaveLoad::iwSaveLoad(const std::string& window_title, ITexture* btImg, const unsigned addHeight)
-    : IngameWindow(CGI_SAVE, IngameWindow::posLastOrCenter, Extent(700, 400 + addHeight), window_title,
-                   LOADER.getImageN("resource", 41))
+    // 700 wide, or the screen's width down to 640 (PortMaster handhelds): only the table gets narrower.
+    : IngameWindow(CGI_SAVE, IngameWindow::posLastOrCenter,
+                   Extent(std::min(700u, std::max(VideoDriverWrapper::MinUiSize.x, VIDEODRIVER.getRenderSize().x)),
+                          400 + addHeight),
+                   window_title, LOADER.getImageN("resource", 41))
 {
     using SRT = ctrlTable::SortType;
-    addTable(ID_tblSaveGames, DrawPoint(20, 30), Extent(660, 300), TextureColor::Green2, NormalFont,
-             ctrlTable::Columns{{_("Filename"), 320, SRT::String},
+    addTable(ID_tblSaveGames, DrawPoint(20, 30), Extent(getSize().x - 40, 300), TextureColor::Green2, NormalFont,
+             // Narrower than 700: the game time column takes some of the file name's width so its header fits.
+             ctrlTable::Columns{{_("Filename"), static_cast<unsigned short>(getSize().x < 700 ? 295 : 320), SRT::String},
                                 {_("Map"), 250, SRT::String},
                                 {_("Time"), 160, SRT::Date},
-                                {_("Game Time"), 115, SRT::Time},
+                                {_("Game Time"), static_cast<unsigned short>(getSize().x < 700 ? 140 : 115), SRT::Time},
                                 {}});
 
     addText(ID_txtSaveFolder, DrawPoint(20, 333), RTTRCONFIG.expandPath(s25::folders::save).string(), COLOR_YELLOW,
@@ -199,8 +207,14 @@ void iwLoad::saveLoad()
     if(!table->getSelection())
         return;
 
-    if(GAMECLIENT.hostGame(csi, {table->getItemText(*table->getSelection(), 4), MapType::Savegame}))
+    const boost::filesystem::path savePath = table->getItemText(*table->getSelection(), 4);
+    if(GAMECLIENT.hostGame(csi, {savePath, MapType::Savegame}))
     {
+        // s25coop: a saved campaign has one human player; over the network the others rejoin it as co-players
+        Savegame save;
+        if(csi.type != ServerType::Local && save.load(savePath, SaveGameDataToLoad::HeaderAndSettings)
+           && coop::lobby::isSingleHumanSave(save))
+            GAMESERVER.SetAllowCoopMembers(true);
         std::unique_ptr<ILobbyClient> lobbyClient;
         if(csi.type == ServerType::Lobby)
             lobbyClient = std::make_unique<RttrLobbyClient>(LOBBYCLIENT);

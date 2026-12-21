@@ -11,6 +11,7 @@
 #include "Replay.h"
 #include "Savegame.h"
 #include "world/GameWorld.h"
+#include "world/CoopSlots.h"
 #include "world/MapLoader.h"
 #include "gameTypes/MapInfo.h"
 #include "gameTypes/SettingsTypes.h"
@@ -87,6 +88,8 @@ void setupGameWorld(Game& game, const MapInfo& mapInfo, ILocalGameState& localGa
         }
 
         MapLoader loader(gameWorld);
+        if(!luaFilePath.empty())
+            loader.setExtraStartPositions(coop::ReadExtraStartPositions(luaFilePath));
         if(!loader.load(mapFilePath))
             throw GameSetupError("Could not load the map " + mapFilePath.string());
         if(!luaFilePath.empty() && !loader.loadLuaScript(game, localGameState, luaFilePath))

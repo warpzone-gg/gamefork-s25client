@@ -157,7 +157,7 @@ void nofHunter::tryStartHunting()
 {
     std::vector<noAnimal*> availableAnimals;
 
-    if(world->getReplayCompatVersion() >= 4)
+    if(world->getReplayCompatVersion() >= 5) // s25coop: upstream 8.4 is our 8.5
         availableAnimals = getHuntableAnimalsInRange(*world, pos);
     else
     {

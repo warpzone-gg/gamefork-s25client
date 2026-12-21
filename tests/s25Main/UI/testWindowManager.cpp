@@ -292,7 +292,7 @@ BOOST_FIXTURE_TEST_CASE(ShowIngameWnd, uiHelper::Fixture)
     BOOST_TEST(!WINDOWMANAGER.getCurrentDesktop()->isActive());
 
     // Close by ID
-    WINDOWMANAGER.close(wnd2->getID());
+    WINDOWMANAGER.close(wnd2->getID(), wnd2->getOwner());
     WINDOWMANAGER.draw();
     REQUIRE_WINDOW_DESTROYED(wnd2);
     BOOST_TEST(WINDOWMANAGER.getCurrentDesktop()->isActive());
@@ -521,7 +521,7 @@ BOOST_FIXTURE_TEST_CASE(BuriedModalClosedByGame, uiHelper::Fixture)
     BOOST_TEST_REQUIRE(WINDOWMANAGER.getTopMostWindow() == wndC);
 
     // Topmost C must remain topmost after non-topmost B is closed
-    WINDOWMANAGER.close(wndB->getID());
+    WINDOWMANAGER.CloseAll(wndB->getID());
     MOCK_EXPECT(wndA->drawContent).once();
     MOCK_EXPECT(wndC->drawContent).once();
     WINDOWMANAGER.draw();
@@ -767,6 +767,7 @@ MOCK_BASE_CLASS(MockSettingsWnd, TransmitSettingsIgwAdapter)
     ~MockSettingsWnd() { activeWnds--; }
     MOCK_NON_CONST_METHOD(updateSettings, 0); // LCOV_EXCL_LINE
     MOCK_NON_CONST_METHOD(transmitSettings, 0);
+    unsigned GetSettingsPlayer() const override { return 0; } // LCOV_EXCL_LINE
 };
 
 int MockSettingsWnd::activeWnds = 0;
@@ -786,7 +787,7 @@ BOOST_FIXTURE_TEST_CASE(TestTransmitSettingsAdapter, uiHelper::Fixture)
         // Save settings on close via ID
         wnd = &WINDOWMANAGER.show(std::make_unique<MockSettingsWnd>(CGI_TOOLS));
         MOCK_EXPECT(wnd->transmitSettings).once();
-        WINDOWMANAGER.close(CGI_TOOLS);
+        WINDOWMANAGER.close(CGI_TOOLS, wnd->getOwner());
         WINDOWMANAGER.draw();
         BOOST_TEST(MockSettingsWnd::activeWnds == 0);
     }

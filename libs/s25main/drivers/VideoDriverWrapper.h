@@ -69,7 +69,10 @@ public:
 
     /// Gibt Pointer auf ein Fenster zurück (device-dependent!), HWND unter Windows
     void* getMapPointer() const;
-    /// Get the size/resolution of the window in screen coordinates
+    /// The window's real size, also below MinWindowSize (640x480 handhelds). For GL calls (scissor, read-back):
+    /// getWindowSize() is clamped for the settings and would cut the bottom of a small screen off.
+    VideoMode GetPhysicalWindowSize() const;
+    /// Get the size/resolution of the window in screen coordinates (at least MinWindowSize)
     VideoMode getWindowSize() const;
     /// Get the renderer size in pixels
     Extent getRenderSize() const;
@@ -86,6 +89,11 @@ public:
 
     /// Get minimum, maximum, and recommended GUI scale percentages for the current window and render size
     GuiScaleRange getGuiScaleRange() const;
+
+    /// Logische Leinwandhoehe fuer die Skalierungsempfehlung; 0 = aus (Auslieferungszustand).
+    /// Siehe IVideoDriver::setUiReferenceHeight und tv::UI_REFERENCE_HEIGHT.
+    void setUiReferenceHeight(unsigned referenceHeight);
+    unsigned getUiReferenceHeight() const;
 
     bool isLeftDown();
     bool isRightDown();
@@ -114,6 +122,10 @@ public:
     Extent calcPreferredTextureSize(const Extent& minSize) const;
 
     static constexpr VideoMode MinWindowSize{800, 600};
+    /// The smallest screen the menus and the game lay themselves out for (handhelds with 640x480, PortMaster).
+    /// A smaller render size is still laid out at this size; from here up to MinWindowSize the UI uses the
+    /// real screen instead of an 800x600 layout that would be clipped at the right and bottom edges.
+    static constexpr Extent MinUiSize{640, 480};
 
 private:
     bool initialize();

@@ -7,6 +7,7 @@
 #include "helpers/containerUtils.h"
 #include "ogl/glSmartBitmap.h"
 #include "ogl/glTexturePackerNode.h"
+#include "ogl/hdUpscale.h"
 #include "ogl/saveBitmap.h"
 #include "libsiedler2/PixelBufferBGRA.h"
 #include <glad/glad.h>
@@ -42,7 +43,10 @@ bool glTexturePacker::packHelper(std::vector<glSmartBitmap*>& list)
     // most cards work much better with texture sizes of powers of two.
     maxBmpSize = VIDEODRIVER.calcPreferredTextureSize(maxBmpSize);
 
-    if(!texture.checkSize(maxBmpSize))
+    // s25coop HD: packing stays in original pixels, the texture holds `scale` times as many
+    const unsigned scale = hd::textureScale();
+
+    if(!texture.checkSize(maxBmpSize * scale))
         return false;
 
     // maximum texture size reached?
@@ -62,12 +66,12 @@ bool glTexturePacker::packHelper(std::vector<glSmartBitmap*>& list)
             // list to store bitmaps we could not fit in our current texture
             std::vector<glSmartBitmap*> left;
 
-            libsiedler2::PixelBufferBGRA buffer(curSize.x, curSize.y);
+            libsiedler2::PixelBufferBGRA buffer(curSize.x * scale, curSize.y * scale);
 
             // try storing bitmaps in the big texture
             for(glSmartBitmap* bmp : list)
             {
-                if(!root->insert(bmp, buffer, tmpVec))
+                if(!root->insert(bmp, buffer, tmpVec, scale))
                 {
                     // inserting this bitmap failed? just remember it for next texture
                     left.push_back(bmp);
@@ -109,7 +113,7 @@ bool glTexturePacker::packHelper(std::vector<glSmartBitmap*>& list)
         // increase width or height, try whether opengl is able to handle textures that big
         const auto newSize =
           (curSize.x <= curSize.y) ? Extent(curSize.x * 2, curSize.y) : Extent(curSize.x, curSize.y * 2);
-        if(!texture.checkSize(newSize))
+        if(!texture.checkSize(newSize * scale))
             maxTex = true;
         else
             curSize = newSize;
@@ -137,8 +141,8 @@ glTexture::glTexture() : handle(VIDEODRIVER.generateTexture()), size(0, 0)
     if(!handle)
         return;
     bind();
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, GL_NEAREST);
-    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, GL_NEAREST);
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MIN_FILTER, hd::textureFilter(GL_NEAREST));
+    glTexParameteri(GL_TEXTURE_2D, GL_TEXTURE_MAG_FILTER, hd::textureFilter(GL_NEAREST));
 }
 
 glTexture::glTexture(glTexture&& rhs) noexcept : handle(rhs.handle), size(rhs.size)

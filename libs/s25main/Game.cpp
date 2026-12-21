@@ -7,8 +7,10 @@
 #include "EventManager.h"
 #include "GameInterface.h"
 #include "GamePlayer.h"
+#include "Settings.h"
 #include "addons/AddonEconomyModeGameLength.h"
 #include "addons/const_addons.h"
+#include "factories/AIFactory.h"
 #include "ai/AIPlayer.h"
 #include "lua/LuaInterfaceGame.h"
 #include "network/GameClient.h"
@@ -30,6 +32,8 @@ void Game::start(bool startFromSave)
     if(started_)
         return;
     started_ = true;
+    // A victory screen still pending from an earlier game must not show after this one
+    SETTINGS.campaigns.resetCompletionStatus();
     if(startFromSave)
         checkObjective();
     else
@@ -49,6 +53,29 @@ void Game::start(bool startFromSave)
 void Game::addAIPlayer(std::unique_ptr<AIPlayer> newAI)
 {
     aiPlayers_.push_back(std::move(newAI));
+}
+
+bool Game::SetStandInAI(const unsigned playerId, const bool on)
+{
+    AIPlayer* const existing = getAIPlayer(playerId);
+    if(on)
+    {
+        if(existing)
+            return false;
+        addAIPlayer(AIFactory::create(AI::Info(AI::Type::Default, AI::Level::Medium), playerId, world_));
+        return true;
+    }
+    if(!existing)
+        return false;
+    for(auto it = aiPlayers_.begin(); it != aiPlayers_.end(); ++it)
+    {
+        if(&*it == existing)
+        {
+            aiPlayers_.erase(it);
+            break;
+        }
+    }
+    return true;
 }
 
 void Game::setLua(std::unique_ptr<LuaInterfaceGame> newLua)
@@ -168,8 +195,11 @@ void Game::checkObjective()
         default: break;
     }
 
+    if(!finished_)
+        return;
+
     // We have a winner!
-    if(world_.getGameInterface() && finished_)
+    if(world_.getGameInterface())
     {
         // If there is a team that is best and it does not only consist of the best player
         // then it is a team victory, else a single players victory
@@ -178,6 +208,23 @@ void Game::checkObjective()
         else
             world_.getGameInterface()->GI_Winner(bestPlayer);
     }
+    // Also without a GUI (headless tests) so a campaign script can record the victory.
+    // The winners are the same as announced above: the best team, or the best player alone.
+    const unsigned winners =
+      (bestTeam && *bestTeam != getPlayerMask(bestPlayer)) ? *bestTeam : getPlayerMask(bestPlayer);
+    world_.NoteWinners(winners);
+    if(world_.hasLua() && IsAnyHuman(winners))
+        world_.getLua().EventHumanWinner();
+}
+
+bool Game::IsAnyHuman(unsigned playerMask) const
+{
+    for(unsigned i = 0; i < world_.getNumPlayers(); ++i)
+    {
+        if((playerMask & (1u << i)) && world_.getPlayer(i).isHuman())
+            return true;
+    }
+    return false;
 }
 
 AIPlayer* Game::getAIPlayer(unsigned id)

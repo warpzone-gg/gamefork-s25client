@@ -3,6 +3,7 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "Fixture.hpp"
+#include <boost/nowide/cstdlib.hpp>
 #include <boost/filesystem/operations.hpp>
 #include <RttrConfig.h>
 #include <stdexcept>
@@ -11,6 +12,10 @@ namespace bfs = boost::filesystem;
 
 rttr::test::Fixture::Fixture()
 {
+    // Never read the Warpzone launcher's data of the machine (settings, installed mods): tests that need it point
+    // WARPZONE_HOME at a folder of their own
+    if(!boost::nowide::getenv("WARPZONE_HOME"))
+        resetWarpzoneHome();
     if(!RTTRCONFIG.init())
         throw std::runtime_error("Could not init working directory. Misplaced binary?");
     if(!bfs::is_directory(RTTRCONFIG.expandPath("<RTTR_RTTR>")))

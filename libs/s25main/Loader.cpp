@@ -37,6 +37,7 @@
 #include "gameData/MilitaryConsts.h"
 #include "gameData/NationConsts.h"
 #include "libsiedler2/ArchivItem_Font.h"
+#include "libsiedler2/ArchivItem_Ini.h"
 #include "libsiedler2/ArchivItem_Palette.h"
 #include "libsiedler2/ArchivItem_PaletteAnimation.h"
 #include "libsiedler2/ArchivItem_Text.h"
@@ -153,8 +154,15 @@ glArchivItem_Bitmap* Loader::getNationIcon(Nation nation, BuildingType bld)
 {
     if(bld == BuildingType::Charburner)
         return LOADER.getImageN("charburner", rttr::enumCast(nation) * 8 + 8);
-    else
-        return convertChecked<glArchivItem_Bitmap*>(nationIcons_[nation]->get(rttr::enumCast(bld)));
+    // nationIcons_ fuellt ausschliesslich loadFilesAtGame. Ohne Originaldaten - und damit in
+    // JEDER Testumgebung - steht dort ein Nullzeiger, und `->get()` griff darauf zu. Der
+    // einzige bisherige Aufrufer im Zeichenweg (ctrlBuildingIcon::drawImpl) prueft das Ergebnis
+    // schon auf nullptr, also war die Absicht immer "es kann keins geben"; nur die Abfrage
+    // fehlte eine Ebene zu tief. GEMESSEN in Phase 13 an einem Zugriff auf Adresse 0x8, sobald
+    // das Kreismenue nach dem Gebaeudebild fragt.
+    if(!nationIcons_[nation])
+        return nullptr;
+    return convertChecked<glArchivItem_Bitmap*>(nationIcons_[nation]->get(rttr::enumCast(bld)));
 }
 
 ITexture* Loader::getBuildingTex(Nation nation, BuildingType bld)
@@ -265,7 +273,12 @@ bool Loader::loadFilesAtStart()
     if(!loadSounds())
         return false;
 
-    return loadResources({"io_new", "client", "languages", "logo", "menu", "rttr"});
+    if(!loadResources({"io_new", "client", "languages", "logo", "menu", "rttr"}))
+        return false;
+    // s25coop: pixel-art controller buttons. Optional - without them the hints keep their text badges.
+    if(!load(ResourceId("pad_glyphs"), getPaletteN("pal5")))
+        logger_.write("Controller button images not found, using text labels\n");
+    return true;
 }
 
 bool Loader::loadSounds()
@@ -429,8 +442,13 @@ void Loader::loadDummyMapFiles()
     pushRange(350, 432);
     pushRange(440, 484);
     pushRange(500, 527);
-    pushRange(560, 561);
+    pushRange(550, 561);
     pushRange(900, 947); // Figure shadows
+    // Waren-, Berufs- und Rahmensymbole. Ohne sie stuerzt jedes Gebaeudefenster schon im
+    // Konstruktor ab: iwBuilding/iwMilitaryBuilding/iwWares holen ihre Symbole ueber
+    // getWareTex/getJobTex/getMapTexture aus genau diesem Archiv (WARES_TEX_MAP_OFFSET = 2250,
+    // Berufe ab 2300, Symbolrahmen 2298/2299, HQ-Reserve 2321..2325).
+    pushRange(2250, 2400);
 
     for(const auto j : helpers::range(0, 6))
     {
@@ -445,6 +463,67 @@ void Loader::loadDummyMapFiles()
     }
 }
 
+void Loader::LoadDummyBuildingFiles()
+{
+    for(const auto nation : helpers::enumRange<Nation>())
+    {
+        if(!nation_gfx[nation])
+        {
+            auto& archive = files_[ResourceId("testbld" + std::to_string(rttr::enumCast(nation)))].archive;
+            archive.alloc(250 + 5 * helpers::NumEnumValues_v<BuildingType>);
+            for(const auto bld : helpers::enumRange<BuildingType>())
+            {
+                auto bmp = std::make_unique<glArchivItem_Bitmap_Raw>();
+                libsiedler2::PixelBufferBGRA buffer(1, 1);
+                bmp->create(buffer);
+                archive.set(250 + 5 * rttr::enumCast(bld), std::move(bmp));
+            }
+            nation_gfx[nation] = &archive;
+        }
+        // Overview buttons draw nation icons directly; the building sprites alone cannot render them.
+        if(!nationIcons_[nation])
+        {
+            auto& icons = files_[ResourceId("testicons" + std::to_string(rttr::enumCast(nation)))].archive;
+            icons.alloc(helpers::NumEnumValues_v<BuildingType>);
+            for(const auto bld : helpers::enumRange<BuildingType>())
+            {
+                auto bmp = std::make_unique<glArchivItem_Bitmap_Raw>();
+                libsiedler2::PixelBufferBGRA buffer(1, 1);
+                bmp->create(buffer);
+                icons.set(rttr::enumCast(bld), std::move(bmp));
+            }
+            nationIcons_[nation] = &icons;
+        }
+    }
+    auto& charburner = files_["charburner"].archive;
+    if(charburner.empty())
+    {
+        for([[maybe_unused]] const auto id : helpers::range(8u * helpers::NumEnumValues_v<Nation> + 1u))
+        {
+            auto bmp = std::make_unique<glArchivItem_Bitmap_Raw>();
+            libsiedler2::PixelBufferBGRA buffer(1, 1);
+            bmp->create(buffer);
+            charburner.push(std::move(bmp));
+        }
+    }
+    // The temple overview target draws addon wares, its job and the production-mode button.
+    auto& wine = files_["wine_bobs"].archive;
+    if(wine.empty())
+    {
+        wine.alloc(*std::max_element(wineaddon::bobIndex.begin(), wineaddon::bobIndex.end()) + 1);
+        for(const auto type :
+            {wineaddon::BobTypes::GRAPES_WARE_ICON, wineaddon::BobTypes::WINE_WARE_ICON,
+             wineaddon::BobTypes::WINEGROWER_JOB_ICON, wineaddon::BobTypes::VINTNER_JOB_ICON,
+             wineaddon::BobTypes::TEMPLESERVANT_JOB_ICON, wineaddon::BobTypes::TEMPLE_OUTPUT_WARE_ICON_RANDOM})
+        {
+            auto bmp = std::make_unique<glArchivItem_Bitmap_Raw>();
+            libsiedler2::PixelBufferBGRA buffer(1, 1);
+            bmp->create(buffer);
+            wine.set(wineaddon::bobIndex[type], std::move(bmp));
+        }
+    }
+}
+
 void Loader::loadDummySoundFiles()
 {
     libsiedler2::Archiv& archive = files_["sound"].archive;
@@ -454,6 +533,32 @@ void Loader::loadDummySoundFiles()
         auto snd = std::make_unique<glArchivItem_Sound_Wave>();
         archive.set(id, std::move(snd));
     }
+}
+
+void Loader::LoadDummyMapSelectionFiles()
+{
+    libsiedler2::Archiv& archive = files_["selmap"].archive;
+    if(!archive.empty())
+        return;
+    archive.alloc(5);
+    for(const auto i : helpers::range(5u))
+    {
+        auto bmp = std::make_unique<glArchivItem_Bitmap_Raw>();
+        libsiedler2::PixelBufferBGRA buffer(16, 16);
+        bmp->create(buffer);
+        archive.set(i, std::move(bmp));
+    }
+}
+
+void Loader::LoadDummyLanguageFiles()
+{
+    libsiedler2::Archiv& archive = files_["languages"].archive;
+    if(archive.find("Languages"))
+        return;
+    auto ini = std::make_unique<libsiedler2::ArchivItem_Ini>("Languages");
+    ini->setValue("English", "en");
+    ini->setValue("German", "de");
+    archive.push(std::move(ini));
 }
 
 namespace {

@@ -13,6 +13,11 @@ struct print_log_value<AI::Type>
 {
     void operator()(std::ostream& os, const AI::Type type) { os << static_cast<unsigned>(rttr::enumCast(type)); }
 };
+template<>
+struct print_log_value<AI::Level>
+{
+    void operator()(std::ostream& os, const AI::Level level) { os << static_cast<unsigned>(rttr::enumCast(level)); }
+};
 } // namespace boost::test_tools::tt_detail
 // LCOV_EXCL_STOP
 
@@ -54,6 +59,19 @@ BOOST_AUTO_TEST_CASE(ParsingMultiple)
     BOOST_TEST(aiInfos[1].type == AI::Type::Default);
     BOOST_TEST(aiInfos[2].type == AI::Type::Dummy);
     BOOST_TEST(aiInfos[3].type == AI::Type::Default);
+}
+
+BOOST_AUTO_TEST_CASE(ParsingLevels)
+{
+    std::vector<std::string> options = {"aijh", "aijh:easy", "AIJH:Medium", "aijh:hard", "aijh:strong"};
+    std::vector<AI::Info> aiInfos = parseAIOptions(options);
+    BOOST_TEST_REQUIRE(aiInfos.size() == 5u);
+    BOOST_TEST(aiInfos[0].level == AI::Level::Hard);
+    BOOST_TEST(aiInfos[1].level == AI::Level::Easy);
+    BOOST_TEST(aiInfos[2].level == AI::Level::Medium);
+    BOOST_TEST(aiInfos[3].level == AI::Level::Hard);
+    BOOST_TEST(aiInfos[4].level == AI::Level::Strong);
+    BOOST_CHECK_THROW(parseAIOptions({"aijh:impossible"}), std::invalid_argument);
 }
 
 BOOST_AUTO_TEST_CASE(ParsingFailed)

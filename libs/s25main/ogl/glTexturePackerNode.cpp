@@ -7,7 +7,7 @@
 #include "libsiedler2/PixelBufferBGRA.h"
 
 bool glTexturePackerNode::insert(glSmartBitmap* b, libsiedler2::PixelBufferBGRA& buffer,
-                                 std::vector<glTexturePackerNode*>& todo)
+                                 std::vector<glTexturePackerNode*>& todo, unsigned scale)
 {
     todo.clear();
 
@@ -37,10 +37,11 @@ bool glTexturePackerNode::insert(glSmartBitmap* b, libsiedler2::PixelBufferBGRA&
 
         if(texSize == current->size)
         {
-            b->drawTo(buffer, current->pos);
+            // s25coop HD: the buffer may hold the atlas at `scale` times its packed (logical) size
+            b->drawScaledTo(buffer, current->pos * scale, scale);
             current->bmp = b;
 
-            const PointF bufferSize(buffer.getWidth(), buffer.getHeight());
+            const PointF bufferSize = PointF(buffer.getWidth(), buffer.getHeight()) / static_cast<float>(scale);
             Extent currentSize(current->size);
             if(b->isPlayer())
                 currentSize.x /= 2;
@@ -57,6 +58,8 @@ bool glTexturePackerNode::insert(glSmartBitmap* b, libsiedler2::PixelBufferBGRA&
                 b->texCoords[5] = {b->texCoords[4].x, b->texCoords[6].y};
                 b->texCoords[7] = {b->texCoords[6].x, b->texCoords[4].y};
             }
+            if(scale > 1)
+                b->insetTexCoords(PointF(0.5f / buffer.getWidth(), 0.5f / buffer.getHeight()));
             return true;
         }
 

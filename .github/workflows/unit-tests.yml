@@ -67,6 +67,8 @@ jobs:
               %cmakeFlags% ..
       - name: 'Build'
         run: cmake --build build_dir --config ${{matrix.type}} --parallel 4
+      - name: 'Verify runtime DLL copy serialization'
+        run: python tools/ci/testRuntimeDllCopy.py
       - name: 'Test'
         run: ctest --test-dir build_dir --output-on-failure -C ${{matrix.type}} --parallel 4
 
@@ -232,7 +234,7 @@ jobs:
         if: matrix.coverage && success()
 
       - name: Upload coverage (Codecov)
-        if: matrix.coverage && success()
+        if: matrix.coverage && success() && github.repository == 'Return-To-The-Roots/s25client' # s25coop has no Codecov token
         uses: codecov/codecov-action@fb8b3582c8e4def4969c97caa2f19720cb33a72f # v7.0.0
         with:
           fail_ci_if_error: true

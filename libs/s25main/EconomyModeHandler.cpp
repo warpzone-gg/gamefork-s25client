@@ -260,6 +260,7 @@ void EconomyModeHandler::handleEvent(const unsigned)
         }
     }
 
+    world->NoteWinners(static_cast<unsigned>(bestMask.to_ulong()));
     // Let players know who won
     if(bestMask.count() > 1)
         world->getGameInterface()->GI_TeamWinner(bestMask.to_ulong());

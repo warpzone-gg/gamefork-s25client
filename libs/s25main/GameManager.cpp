@@ -8,17 +8,28 @@
 #include "RTTR_Assert.h"
 #include "RttrConfig.h"
 #include "Settings.h"
+#include "SteamDeckUi.h"
 #include "WindowManager.h"
+#include "desktops/dskCampaignVictory.h"
 #include "desktops/dskLobby.h"
-#include "desktops/dskMainMenu.h"
 #include "desktops/dskSplash.h"
 #include "driver/VideoInterface.h"
 #include "drivers/AudioDriverWrapper.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "files.h"
+#include "frontend/MenuRoutes.h"
+#include "languages.h"
 #include "network/GameClient.h"
 #include "network/GameServer.h"
 #include "ogl/glArchivItem_Bitmap.h"
+#include "warpzone/Accounts.h"
+#include "warpzone/CommonSettings.h"
+#include "warpzone/Standby.h"
+#include "warpzone/WarpSwitch.h"
+#include "ogl/FontStyle.h"
+#include "ogl/IRenderer.h"
+#include "ogl/glFont.h"
+#include "s25util/colors.h"
 #include "liblobby/LobbyClient.h"
 #include "libsiedler2/Archiv.h"
 #include "s25util/Log.h"
@@ -40,6 +51,13 @@ bool GameManager::start()
 {
     // Einstellungen laden
     settings_.load();
+    // Warpzone launcher's "settings for all games" (display, resolution, vsync, volumes, language): a value the
+    // launcher changed since last time wins over the game's own choice.
+    if(warpzone::common::applyFromLauncher(settings_))
+    {
+        LANGUAGES.setLanguage(settings_.language.language);
+        settings_.save();
+    }
 
     /// Videotreiber laden
     if(!videoDriver_.loadDriver(settings_.driver.video))
@@ -55,6 +73,9 @@ bool GameManager::start()
         return false;
     videoDriver_.setTargetFramerate(settings_.video.framerate);
     videoDriver_.setMouseWarping(settings_.global.smartCursor);
+    // MUSS vor setGuiScalePercent stehen: bei "automatisch" (guiScale == 0) entscheidet die
+    // Referenzhoehe, welcher Prozentwert die Automatik ueberhaupt liefert.
+    videoDriver_.setUiReferenceHeight(deck::UiReferenceHeight(settings_.video.tvMode, settings_.video.steamDeckUi));
     videoDriver_.setGuiScalePercent(settings_.video.guiScale);
 
     /// Audiodriver laden
@@ -105,6 +126,10 @@ bool GameManager::run()
     const unsigned targetSkipGF = GAMECLIENT.skiptogf;
     GAMECLIENT.run();
     GAMESERVER.run();
+    warpzone::accounts::PollProgress();
+    // Warp: a switch to another game under way, the guests following the host, a standby waiting to take over.
+    warpzone::switching::Tick();
+    warpzone::standby::Tick();
 
     if(targetSkipGF)
     {
@@ -147,6 +172,7 @@ bool GameManager::run()
     {
         videoDriver_.clearScreen();
         windowManager_.draw();
+        DrawWarpStatus();
         videoDriver_.swapBuffers();
     }
     gfCounter_.update();
@@ -156,6 +182,20 @@ bool GameManager::run()
         windowManager_.cleanUp();
 
     return GLOBALVARS.notdone;
+}
+
+void GameManager::DrawWarpStatus()
+{
+    // "… is loading · 7 s" while the next game loads behind this one; "… is saving" after a take-over.
+    std::string line = warpzone::switching::StatusLine();
+    if(line.empty())
+        line = warpzone::standby::StatusLine();
+    if(line.empty() || !NormalFont)
+        return;
+    const DrawPoint pos(12, 12);
+    const Extent size(NormalFont->getWidth(line) + 16, NormalFont->getHeight() + 8);
+    VIDEODRIVER.getRenderer()->drawRect(Rect(pos, size), 0xC0000000);
+    NormalFont->draw(pos + DrawPoint(8, 4), line, FontStyle{}, COLOR_YELLOW);
 }
 
 bool GameManager::showSplashscreen()
@@ -181,12 +221,18 @@ bool GameManager::showMenu()
     GAMECLIENT.stop();
     GAMESERVER.stop();
 
+    // Campaign progress was changed by the game's script: keep it even if the game is not left normally later
+    if(SETTINGS.campaigns.shouldShowVictoryScreen())
+        SETTINGS.save();
+
     if(LOBBYCLIENT.isLoggedIn())
         // Lobby zeigen
         windowManager_.switchTo(std::make_unique<dskLobby>());
+    else if(SETTINGS.campaigns.shouldShowVictoryScreen())
+        WINDOWMANAGER.switchTo(std::make_unique<dskCampaignVictory>());
     else
         // Hauptmenü zeigen
-        windowManager_.switchTo(std::make_unique<dskMainMenu>());
+        windowManager_.switchTo(frontend::MainMenu());
 
     return true;
 }

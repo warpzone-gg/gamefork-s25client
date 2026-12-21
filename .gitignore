@@ -22,3 +22,5 @@ opencode.json
 /external/boost*
 /win32/*.aps
 /data/RTTR/languages/*.mo
+# Fan campaign maps and scripts, fetched by tools/coop/fan-campaigns.sh
+/data/RTTR/campaigns/roman2/MISS*

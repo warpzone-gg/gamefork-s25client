@@ -1,79 +1,209 @@
-# Copyright (C) 2005 - 2026 Settlers Freaks <sf-team at siedler25.org>
-#
+# Copyright (C) 2026 s25coop contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
+#
+# Release: a tag vX.Y.Z builds every platform (Linux x86_64, Windows x86_64, macOS universal, PortMaster aarch64),
+# makes the GitHub release with the CHANGELOG.md section "## X.Y.Z" as notes, and publishes the same version to
+# warpzone.gg (needs the repository secret WARPZONE_PUBLISH_TOKEN). Run by hand (workflow_dispatch) it only builds.
 
-name: Create Release
-permissions:
-  contents: write
+name: Release
 
 on:
   push:
-    tags:
-      - 'v*'
+    tags: ['v*']
+  workflow_dispatch:
+    inputs:
+      version:
+        description: 'Version to build (no release is made)'
+        required: true
+        default: '0.0.0-test'
+
+permissions:
+  contents: read
 
 concurrency:
-  group: ${{format('release-{0}:{1}', github.repository, github.ref)}}
-  cancel-in-progress: true
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
 
 jobs:
-  release:
-    name: Create Release
+  version:
     runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.v.outputs.version }}
     steps:
-      - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
-      - name: Extract tag name
-        id: get_tag
-        run: echo "tag=${GITHUB_REF#refs/tags/}" >> "$GITHUB_OUTPUT"
-      - name: Set filenames
-        id: filenames
+      - id: v
         run: |
-          echo src=s25client_src_${{steps.get_tag.outputs.tag}}.tar.gz" >> "$GITHUB_OUTPUT"
-          echo "devTools=s25client_dev-tools_${{steps.get_tag.outputs.tag}}.tar.gz" >> "$GITHUB_OUTPUT"
-      - name: Create source distribution
-        run: |
-            set -x
-            git submodule update --init
-            git rev-parse HEAD > revision.txt
-            NAME="s25client_${{steps.get_tag.outputs.tag}}"
-            mkdir "/tmp/$NAME"
-            cp -r * .clang-format .clang-tidy "/tmp/$NAME"
-            mv "/tmp/$NAME" .
-            # Cleanup
-            rm -r "$NAME"/{appveyor.yml,codecov.yml,Jenkinsfile,tools/ci}
-            find "$NAME" -name '.git*' -exec rm -rv {} \; || true
+          if [ "${{ github.event_name }}" = push ]; then v="${GITHUB_REF_NAME#v}"; else v="${{ inputs.version }}"; fi
+          echo "$v" | grep -qE '^[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$' || { echo "bad version $v"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
 
-            tar -czf ${{steps.filenames.outputs.devTools}} "$NAME/external/dev-tools"
-            rm -r "$NAME/external/dev-tools"/*
-            tar -czf ${{steps.filenames.outputs.src}} "$NAME"
-      - name: Get tag message
+  linux:
+    needs: version
+    runs-on: ubuntu-latest
+    # Debian 12 (glibc 2.36): runs on SteamOS and current desktop distributions
+    container: debian:12
+    steps:
+      - name: Packages
         run: |
-          tagName=${{steps.get_tag.outputs.tag}}
-          tagType=$(git cat-file -t $tagName)
-          if [[ "$tagType" == "tag" ]]; then
-            tagMsg="$(git tag -l --format='%(contents)' $tagName)"
-            # Make sure to keep newlines and add an empty line before and after the message for better formatting
-            echo "TAG_MSG<<EOF" >> $GITHUB_ENV
-            echo "" >> $GITHUB_ENV
-            echo "$tagMsg" >> $GITHUB_ENV
-            echo "" >> $GITHUB_ENV
-            echo "EOF" >> $GITHUB_ENV
-          else
-            echo "TAG_MSG=" >> $GITHUB_ENV
-          fi
-      - name: Create Release
-        id: create_release
-        uses: softprops/action-gh-release@a06a81a03ee405af7f2048a818ed3f03bbf83c7b # v2.5.0
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends build-essential cmake ninja-build ccache git ca-certificates \
+            curl python3 patch xz-utils file gettext libboost-all-dev libsdl2-dev libsdl2-mixer-dev \
+            libcurl4-openssl-dev libbz2-dev libminiupnpc-dev liblua5.2-dev libicu-dev
+      - uses: actions/checkout@v4
         with:
-          tag_name: ${{ github.ref }}
-          name: Release ${{ github.ref }}
-          body: |
-            Return To The Roots (Settlers II(R) Clone)
-            ${{ env.TAG_MSG }}
-            - ${{steps.filenames.outputs.src}} contains all source files including the submodules
-            - ${{steps.filenames.outputs.devTools}} contains optional binaries for development. Extract over the source folder if required
-          draft: false
-          prerelease: false
-          files: |
-            ${{steps.filenames.outputs.src}}
-            ${{steps.filenames.outputs.devTools}}
-          fail_on_unmatched_files: true
+          submodules: true
+      - uses: actions/cache@v4
+        with:
+          path: .state/ccache
+          key: ccache-linux-${{ github.sha }}
+          restore-keys: ccache-linux-
+      - name: Build
+        run: tools/coop/build-linux.sh "${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: linux
+          path: build/dist/s25coop-*-linux-x86_64.tar.gz
+          if-no-files-found: error
+
+  windows:
+    needs: version
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Packages
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends build-essential cmake ninja-build ccache git ca-certificates \
+            curl python3 patch xz-utils bzip2 file gettext mingw-w64 g++-mingw-w64-x86-64-posix \
+            gcc-mingw-w64-x86-64-posix binutils-mingw-w64-x86-64 unzip zip
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .state/win/prefix
+            .state/win/dl
+          key: windeps-${{ hashFiles('tools/coop/win-deps.sh') }}
+      - uses: actions/cache@v4
+        with:
+          path: .state/ccache
+          key: ccache-windows-${{ github.sha }}
+          restore-keys: ccache-windows-
+      - name: Build
+        run: tools/coop/build-windows.sh "${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: windows
+          path: build/dist/s25coop-*-windows-x86_64.zip
+          if-no-files-found: error
+
+  portmaster:
+    needs: version
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Packages
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends build-essential cmake ninja-build ccache git ca-certificates \
+            curl python3 patch xz-utils file gettext zip unzip binutils libllvm14 libclang-cpp14
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/cache@v4
+        with:
+          path: |
+            .state/portmaster
+          key: portmaster-${{ hashFiles('tools/coop/build-portmaster.sh', 'tools/coop/portmaster/debfetch.py') }}
+      - name: Build
+        run: tools/coop/build-portmaster.sh "${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: portmaster
+          path: build/dist/s25coop-*-portmaster.zip
+          if-no-files-found: error
+
+  macos:
+    needs: version
+    strategy:
+      matrix:
+        include:
+          - { os: macos-15, arch: arm64 }
+          - { os: macos-15-intel, arch: x86_64 }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - name: Packages
+        run: brew install cmake ninja boost sdl2 sdl2_mixer gettext miniupnpc
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - name: Build
+        run: tools/coop/build-macos.sh "${{ needs.version.outputs.version }}"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-${{ matrix.arch }}
+          path: build/dist/s25coop-*-macos-${{ matrix.arch }}.tar.gz
+          if-no-files-found: error
+
+  macos-universal:
+    needs: [version, macos]
+    runs-on: macos-15
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: macos-*
+          path: in
+          merge-multiple: true
+      - name: Merge
+        run: |
+          v="${{ needs.version.outputs.version }}"
+          tools/coop/merge-macos.sh "$v" "in/s25coop-$v-macos-arm64.tar.gz" "in/s25coop-$v-macos-x86_64.tar.gz"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: macos-universal
+          path: build/dist/s25coop-*-macos-universal.tar.gz
+          if-no-files-found: error
+
+  release:
+    needs: [version, linux, windows, portmaster, macos-universal]
+    if: github.event_name == 'push'
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          pattern: '{linux,windows,portmaster,macos-universal}'
+          path: build/dist
+          merge-multiple: true
+      - name: Release notes
+        run: |
+          v="${{ needs.version.outputs.version }}"
+          sed -n "/^## $(printf '%s' "$v" | sed 's/\./\\./g')\$/,/^## /{/^## /d;p}" CHANGELOG.md > build/dist/notes-$v.md
+          grep -q '[^[:space:]]' build/dist/notes-$v.md || { echo "CHANGELOG.md has no section '## $v'"; exit 1; }
+          cat build/dist/notes-$v.md
+          ls -l build/dist
+      - name: GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          v="${{ needs.version.outputs.version }}"
+          gh release create "v$v" --title "The Settlers II: Coop $v" --notes-file "build/dist/notes-$v.md" \
+            build/dist/s25coop-$v-linux-x86_64.tar.gz build/dist/s25coop-$v-windows-x86_64.zip \
+            build/dist/s25coop-$v-macos-universal.tar.gz build/dist/s25coop-$v-portmaster.zip
+      - name: Publish to warpzone.gg
+        env:
+          WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}
+          WARPZONE_SERVER: https://warpzone.gg
+        run: |
+          [ -n "$WARPZONE_PUBLISH_TOKEN" ] || { echo "::error::secret WARPZONE_PUBLISH_TOKEN is not set"; exit 1; }
+          # wz from the same Warpzone platform release as libwarpzone
+          . tools/coop/libwarpzone.sh
+          curl -fsSL "https://github.com/$LIBWARPZONE_REPO/releases/download/v$LIBWARPZONE_VERSION/wz-$LIBWARPZONE_VERSION-x86_64-linux.tar.gz" \
+            | tar -xz -C "$RUNNER_TEMP"
+          WZ=$(find "$RUNNER_TEMP" -type f -name wz -perm -u+x | head -n1)
+          [ -n "$WZ" ] || { echo "no wz in the platform release"; exit 1; }
+          WZ="$WZ" tools/coop/publish-warpzone.sh "${{ needs.version.outputs.version }}"
+          curl -fsS "$WARPZONE_SERVER/api/v1/games/s25coop/releases/${{ needs.version.outputs.version }}" > /dev/null

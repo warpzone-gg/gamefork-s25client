@@ -25,6 +25,7 @@ void LuaServerPlayer::registerClasses(kaguya::State& state)
     state["Player"].setClass(kaguya::UserdataMetatable<LuaServerPlayer, LuaPlayerBase>()
                                .addFunction("SetNation", &LuaServerPlayer::setNation)
                                .addFunction("SetTeam", &LuaServerPlayer::setTeam)
+                               .addFunction("SetStartWares", &LuaServerPlayer::SetStartWares)
                                .addFunction("SetColor", &LuaServerPlayer::setColor)
                                .addFunction("Close", &LuaServerPlayer::close)
                                .addFunction("SetAI", &LuaServerPlayer::setAI)
@@ -42,6 +43,12 @@ void LuaServerPlayer::setTeam(lua::SafeEnum<Team> team)
 {
     player.team = team;
     lobbyServerController_.setTeam(playerId, team);
+}
+
+void LuaServerPlayer::SetStartWares(lua::SafeEnum<StartWares> startWares)
+{
+    player.startWares = startWares;
+    lobbyServerController_.SetStartWares(playerId, startWares);
 }
 
 void LuaServerPlayer::setColor(unsigned colorOrIdx)
@@ -71,6 +78,7 @@ void LuaServerPlayer::setAI(unsigned level)
         case 1: info.level = AI::Level::Easy; break;
         case 2: info.level = AI::Level::Medium; break;
         case 3: info.level = AI::Level::Hard; break;
+        case 4: info.level = AI::Level::Strong; break;
         default: lua::assertTrue(false, "Invalid AI level");
     }
     lobbyServerController_.setPlayerState(playerId, PlayerState::AI, info);

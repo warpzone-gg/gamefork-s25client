@@ -5,11 +5,13 @@
 #pragma once
 
 #include "Window.h"
+#include <memory>
 #include <string>
 
 struct MouseCoords;
 class glFont;
 class ctrlTextDeepening;
+class iwControllerKeyboard;
 struct KeyEvent;
 
 enum class EditType
@@ -55,10 +57,24 @@ public:
     bool msgLeftDown(const MouseCoords& mc) override;
     bool msgKeyDown(const KeyEvent& ke) override;
 
+    /// Legacy fields remain outside pad focus. New front-end callers opt in explicitly;
+    /// focusing an opted-in field never sets the mouse/keyboard focus bit.
+    void SetControllerKeyboardEnabled(bool enabled = true) { controllerKeyboardEnabled_ = enabled; }
+    bool CanFocus() const override { return controllerKeyboardEnabled_ && !isDisabled_; }
+    bool CanActivate() const override;
+    bool Activate() override;
+    bool WantsTextInput() const override { return focus_; }
+
 protected:
     void drawImpl() override;
 
 private:
+    friend class iwControllerKeyboard;
+    // Created only when opening a keyboard. Lifetime plus revision invalidates a draft
+    // after destruction or any external edit, including a change back to the initial text.
+    std::shared_ptr<unsigned> KeyboardLifetime();
+    std::shared_ptr<unsigned> controllerKeyboardLifetime_;
+    bool controllerKeyboardEnabled_ = false;
     void addChar(char32_t c);
     void removeChar();
     void notify();

@@ -41,8 +41,16 @@ uint8_t Replay::getLatestMinorVersion() const
     // 8.2: Set correct initial distributions if replay starts without savegame for leather addon (see GameClient.cpp
     //      startReplay function for detailed description)
     // 8.3  Remove invalid fish for replays started from start (i.e. map instead of savegame)
-    // 8.4  Hunter/skinner/AI search for animals in a circle instead of a square (radius-based)
-    return 4;
+    // 8.4  s25coop: per-player start goods
+    // 8.5  Hunter/skinner/AI search for animals in a circle instead of a square (radius-based). Upstream
+    //      numbers this 8.4; s25coop had already shipped 8.4 for start goods, so it moves up one here.
+    return 5;
+}
+
+int Replay::GetPlayerInfoVersion() const
+{
+    const uint8_t minor = getMinorVersion();
+    return minor >= 4 ? 2 : (minor >= 1 ? 1 : 0);
 }
 
 uint8_t Replay::getLatestMajorVersion() const

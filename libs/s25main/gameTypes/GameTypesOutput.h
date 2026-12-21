@@ -64,14 +64,14 @@ RTTR_ENUM_OUTPUT(PactType, TreatyOfAlliance, NonAgressionPact)
 RTTR_ENUM_OUTPUT(ResourceType, Nothing, Iron, Gold, Coal, Granite, Water, Fish)
 RTTR_ENUM_OUTPUT(RoadDir, East, SouthEast, SouthWest)
 RTTR_ENUM_OUTPUT(Species, PolarBear, RabbitWhite, RabbitGrey, Fox, Stag, Deer, Duck, Sheep)
-RTTR_ENUM_OUTPUT(StartWares, VLow, Low, Normal, ALot)
+RTTR_ENUM_OUTPUT(StartWares, VLow, Low, Normal, ALot, Minimal, MinimalPlus)
 RTTR_ENUM_OUTPUT(Visibility, Invisible, FogOfWar, Visible)
 RTTR_ENUM_OUTPUT(Team, None, Random, Team1, Team2, Team3, Team4, Random1To2, Random1To3, Random1To4)
 RTTR_ENUM_OUTPUT(ServerType, Lobby, Direct, Local, LAN)
 
 namespace AI {
 RTTR_ENUM_OUTPUT(Type, Dummy, Default)
-RTTR_ENUM_OUTPUT(Level, Easy, Medium, Hard)
+RTTR_ENUM_OUTPUT(Level, Easy, Medium, Hard, Strong)
 } // namespace AI
 
 #undef RTTR_ENUM_CASE_SINGLE

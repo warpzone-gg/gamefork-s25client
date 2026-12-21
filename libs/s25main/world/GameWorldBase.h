@@ -71,6 +71,7 @@ protected:
     std::unique_ptr<EconomyModeHandler> econHandler;
     /// Replay minor version for backwards compatibility. Default is highest possible, i.e. current behavior.
     uint8_t replayCompatVersion_ = std::numeric_limits<uint8_t>::max();
+    unsigned winners_ = 0;
 
 public:
     GameWorldBase(std::vector<GamePlayer> players, const GlobalGameSettings& gameSettings, EventManager& em);
@@ -230,6 +231,16 @@ public:
     bool hasLua() const { return lua != nullptr; }
     LuaInterfaceGame& getLua() const { return *lua; }
     void setLua(LuaInterfaceGame* newLua) { lua = newLua; }
+
+    /// Who won the game (bit i = player i; 0: nobody yet). Set by the objective, the economy mode and a campaign
+    /// chapter completed by the script; the first winners count. Read by the Warpzone replay recorder (B11d), so
+    /// it is not part of the simulation (not saved, not in any checksum).
+    void NoteWinners(unsigned playerMask)
+    {
+        if(!winners_)
+            winners_ = playerMask;
+    }
+    unsigned GetWinners() const { return winners_; }
 
 protected:
     /// Called when the visibility of point changed for a player

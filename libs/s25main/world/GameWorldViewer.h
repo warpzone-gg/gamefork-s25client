@@ -30,6 +30,11 @@ public:
 
     /// Init the terrain renderer. Must be done before first call to getTerrainRenderer!
     void initTerrainRenderer();
+    /// Legt NUR die CPU-Geometrie des TerrainRenderers an, ohne einen einzigen OpenGL-Aufruf und
+    /// ohne Texturen. Damit sind convertCoords und alles, was darauf aufbaut (GameWorldView::
+    /// UpdateSelection, calcFxLx), ohne Grafikkarte und ohne echte S2-Daten benutzbar.
+    /// initTerrainRenderer ruft Init ohnehin selbst auf (TerrainRenderer::generateOpenGL).
+    void InitTerrainGeometry();
 
     /// Return the world itself
     const GameWorldBase& getWorld() const { return gwb; }

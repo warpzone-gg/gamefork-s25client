@@ -12,6 +12,11 @@
 
 void GameClient::executeGameFrameReplay()
 {
+    if(wzPlayback_)
+    {
+        ExecuteGameFrame_WzReplay();
+        return;
+    }
     const unsigned curGF = getGFNumber();
     RTTR_Assert(replayinfo->nextGF.value_or(curGF) >= curGF || curGF > replayinfo->replay.getLastGF()); //-V807
 

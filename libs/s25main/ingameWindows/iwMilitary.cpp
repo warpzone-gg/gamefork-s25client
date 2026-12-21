@@ -28,7 +28,7 @@ enum
 iwMilitary::iwMilitary(const GameWorldViewer& gwv, GameCommandFactory& gcFactory)
     : TransmitSettingsIgwAdapter(CGI_MILITARY, IngameWindow::posLastOrCenter, Extent(168, 330), _("Military"),
                                  LOADER.getImageN("io", 5)),
-      gcFactory(gcFactory)
+      gwv(gwv), gcFactory(gcFactory)
 {
     // Setting bars
     constexpr Extent progSize(132, 26);
@@ -77,29 +77,41 @@ iwMilitary::iwMilitary(const GameWorldViewer& gwv, GameCommandFactory& gcFactory
     iwMilitary::updateSettings();
 }
 
+unsigned iwMilitary::GetSettingsPlayer() const
+{
+    return gwv.getPlayerId();
+}
+
 void iwMilitary::transmitSettings()
 {
     if(GAMECLIENT.isReplayModeOn())
         return;
 
-    if(settings_changed)
+    if(HasPendingSettings())
     {
         // Save settings
-        MilitarySettings milSettings = GAMECLIENT.visual_settings.military_settings;
+        MilitarySettings milSettings = GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).military_settings;
         for(unsigned char i = 0; i < milSettings.size(); ++i)
             milSettings[i] = (unsigned char)getCtrl<ctrlProgress>(ID_Offset + i)->getPosition();
 
         if(gcFactory.ChangeMilitary(milSettings))
         {
-            GAMECLIENT.visual_settings.military_settings = milSettings;
-            settings_changed = false;
+            GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).military_settings = milSettings;
+            OnSettingsTransmitted();
         }
     }
 }
 
 void iwMilitary::msgProgressChange(const unsigned /*ctrl_id*/, const unsigned short /*position*/)
 {
-    settings_changed = true;
+    if(GAMECLIENT.isReplayModeOn())
+    {
+        // Progress controls apply input before notifying us. Restore the recorded values without
+        // leaving pending settings that would show a discard warning when this window closes.
+        updateSettings();
+        return;
+    }
+    MarkSettingsChanged();
 }
 
 void iwMilitary::updateSettings(const MilitarySettings& military_settings)
@@ -112,7 +124,7 @@ void iwMilitary::updateSettings(const MilitarySettings& military_settings)
 
 void iwMilitary::updateSettings()
 {
-    updateSettings(GAMECLIENT.visual_settings.military_settings);
+    updateSettings(GAMECLIENT.GetVisualSettings(gwv.getPlayerId()).military_settings);
 }
 
 void iwMilitary::msgButtonClick(const unsigned ctrl_id)
@@ -137,8 +149,10 @@ void iwMilitary::msgButtonClick(const unsigned ctrl_id)
         break;
         case ID_btDefault:
         {
-            updateSettings(GAMECLIENT.default_settings.military_settings);
-            settings_changed = true;
+            if(GAMECLIENT.isReplayModeOn())
+                return;
+            updateSettings(GAMECLIENT.GetDefaultSettings(gwv.getPlayerId()).military_settings);
+            MarkSettingsChanged();
         }
         break;
     }

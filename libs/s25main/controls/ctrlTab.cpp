@@ -116,6 +116,11 @@ ctrlGroup* ctrlTab::getGroup(const unsigned tabId)
     return getCtrl<ctrlGroup>(tabs.size() + 1 + tabId);
 }
 
+const ctrlGroup* ctrlTab::getGroup(const unsigned tabId) const
+{
+    return getCtrl<ctrlGroup>(tabs.size() + 1 + tabId);
+}
+
 /**
  *  Zeichenmethode
  *

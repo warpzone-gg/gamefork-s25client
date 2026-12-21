@@ -21,6 +21,7 @@
 #include "world/GameWorldViewer.h"
 #include "gameData/PortraitConsts.h"
 #include "gameData/const_gui_ids.h"
+#include <algorithm>
 #include <limits>
 
 namespace {
@@ -41,7 +42,10 @@ std::string getPlayerStatus(const GamePlayer& player)
 {
     if(player.isDefeated())
         return "---";
-    else if(player.isHuman())
+    // Reine Anzeige, kein Simulationszustand: ein Splitscreen-Slot ist in der Welt
+    // PlayerState::AI (isHuman() == false), wird aber von einem Menschen an diesem Rechner
+    // gesteuert und darf deshalb nicht als "COMP" erscheinen.
+    else if(player.isHuman() || GAMECLIENT.IsLocalHumanPlayer(static_cast<uint8_t>(player.getPlayerId())))
         return "#" + std::to_string(player.getPlayerId() + 1);
     else
         return _("COMP");
@@ -338,6 +342,10 @@ void iwStatistics::drawStatistic(StatisticType type)
                 min = std::min(min, stat.data[type][idx]);
         }
     }
+
+    // An empty chart has no sampled minimum; keep its axis at the neutral 0..1 range.
+    if(std::none_of(showStatistic.begin(), showStatistic.end(), [](const bool shown) { return shown; }))
+        min = 0;
 
     if(max == min)
     {

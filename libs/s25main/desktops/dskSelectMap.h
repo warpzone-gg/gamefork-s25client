@@ -18,16 +18,26 @@ namespace boost {
 class thread;
 }
 
+namespace frontend {
+struct MapCatalog;
+}
+
 class dskSelectMap final : public Desktop, public LobbyInterface
 {
 public:
     dskSelectMap(CreateServerInfo csi);
     ~dskSelectMap() override;
 
+    /// Die Kartenauswahl erbt NICHT von dskMenuBase, liegt aber mitten auf dem Weg zur
+    /// Splitscreenpartie. Ihre Tabelle ist eine Fokusstation (ctrlTable::CanFocus), deren
+    /// Hoch/Runter das Control selbst als Wertaenderung verbraucht.
+    bool WantsPadInput() const override { return true; }
+    bool Msg_PadCommand(unsigned slot, PadButton button) override;
+
 private:
     void drawImpl() override;
 
-    void fillTable(const std::vector<boost::filesystem::path>& files);
+    void fillTable(const frontend::MapCatalog& catalog);
 
     void msgOptionGroupChange(unsigned ctrl_id, unsigned selection) override;
     void msgButtonClick(unsigned ctrl_id) override;

@@ -31,6 +31,7 @@ public:
     void setPortrait(unsigned playerIdx, unsigned portraitIndex) override;
     void setColor(unsigned playerIdx, unsigned newColor) override;
     void setTeam(unsigned playerIdx, Team newTeam) override;
+    void SetStartWares(unsigned playerIdx, std::optional<StartWares> startWares) override;
     void setNation(unsigned playerIdx, Nation newNation) override;
     const GlobalGameSettings& getGGS() const override;
     void changeGlobalGameSettings(const GlobalGameSettings& ggs) override;
@@ -38,4 +39,7 @@ public:
     void startCountdown(unsigned numSecs);
     void cancelCountdown();
     void removeLuaScript();
+    /// s25coop, host only: let clients join a player as members (or stop letting new ones in) / remove one
+    void SetCoopMembersAllowed(bool allowed);
+    void KickCoopMember(uint32_t memberId);
 };

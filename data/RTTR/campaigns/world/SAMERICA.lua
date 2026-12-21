@@ -65,3 +65,9 @@ function getAllowedChanges()
         ["aiPortrait"]  = false
     }
 end
+
+-------------------------------- mission events -------------------------------
+function onHumanWinner()
+    rttr:SetCampaignChapterCompleted("world", 3)
+    rttr:EnableCampaignChapter("world", 2) -- namerica
+end

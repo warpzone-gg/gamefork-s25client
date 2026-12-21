@@ -7,6 +7,7 @@
 #include "WindowManager.h"
 #include "controls/ctrlImage.h"
 #include "controls/ctrlMultiline.h"
+#include "controls/ctrlTextButton.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "enum_cast.hpp"
 #include "helpers/EnumArray.h"
@@ -86,7 +87,8 @@ void iwMsgbox::init(const std::string& text, const ResourceId& iconFile, unsigne
             defaultBt = 2;
             break;
     }
-    const Window* defBt = getCtrl<Window>(defaultBt + ID_BT_0);
+    defaultBtId_ = defaultBt + ID_BT_0;
+    const Window* defBt = getCtrl<Window>(defaultBtId_);
     if(defBt)
         VIDEODRIVER.setMousePos(defBt->getDrawPos() + DrawPoint(defBt->getSize()) / 2);
     WINDOWMANAGER.setCursor();
@@ -163,6 +165,21 @@ void iwMsgbox::msgButtonClick(const unsigned ctrl_id)
     if(msgHandler_)
         msgHandler_->msgMsgBoxResult(msgboxid, RET_IDS[button][ctrl_id - ID_BT_0]);
     close();
+}
+
+void iwMsgbox::SetButtonText(const unsigned index, const std::string& text)
+{
+    if(auto* bt = getCtrl<ctrlTextButton>(ID_BT_0 + index))
+        bt->setText(text);
+}
+
+void iwMsgbox::SetDefaultButton(const unsigned index)
+{
+    const Window* bt = getCtrl<Window>(ID_BT_0 + index);
+    if(!bt)
+        return;
+    defaultBtId_ = ID_BT_0 + index;
+    VIDEODRIVER.setMousePos(bt->getDrawPos() + DrawPoint(bt->getSize()) / 2);
 }
 
 void iwMsgbox::addButton(unsigned short id, int x, const std::string& text, const TextureColor tc)

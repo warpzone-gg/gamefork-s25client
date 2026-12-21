@@ -1,0 +1,133 @@
+# Warpzone descriptor of s25coop (hosted releases on warpzone.gg).
+# Delivered with every release: tools/coop/publish-warpzone.sh passes it to `wz publish --descriptor`.
+id = "s25coop"
+name = "The Settlers II: Coop"
+steamgriddb = 5247477
+tagline = "The Settlers II campaigns together: many players, one tribe"
+description = """
+Return to the Roots with coop: play the Settlers II campaigns together. Any number of players control the one tribe of a campaign, in splitscreen on one screen or online, and continue the same campaign later with the same players.
+
+Controllers work everywhere including the menus; mouse and keyboard keep working. Ordinary maps and saved games open the same party page, where everyone who joined gets a tribe of their own or you all play one tribe together.
+
+You need your own copy of The Settlers II Gold Edition (the DATA and GFX folders, a CD or the GOG installer). No game data is included. Based on Return to the Roots (s25client), not an official release of it."""
+accent = "#3f7d2c"
+motif = "castle"
+tier = 2
+local_players = 12
+status = "preview"
+requires = "Your own copy of The Settlers II Gold Edition (installed folder, CD or the GOG installer)"
+
+[install]
+hosted = true
+prerelease = true
+unpack = "extract"
+assets = { linux = "s25coop-*-linux-x86_64.tar.gz", deck = "s25coop-*-linux-x86_64.tar.gz", windows = "s25coop-*-windows-x86_64.zip", macos = "s25coop-*-macos-universal.tar.gz", portmaster = "s25coop-*-portmaster.zip" }
+
+[launch]
+exec = { linux = "s25coop/s25coop.sh", deck = "s25coop/s25coop.sh", windows = "s25coop/s25coop.exe", macos = "s25coop/s25coop.sh" }
+args = []
+join = ["--warpzone-join", "{room}"]
+host = ["--warpzone-host"]
+
+[rooms]
+max_players = 16
+display = [{ key = "map", label = "Map" }]
+
+# Mods from the Warpzone archive (ROADMAP 13e). M2: "Get more" on the Maps and Campaigns pages installs through libwarpzone; M1: the game reads the launcher's active set itself and lists it in the
+# Maps ("Mods" category, also "All maps"), Scenarios and Campaigns pages; campaign Lua runs in RTTR's mission sandbox.
+[mods]
+categories = [
+  { id = "map", label = "Maps", description = "RTTR maps (.SWD/.WLD) at the top level of the archive" },
+  { id = "scenario", label = "Scenarios", description = "Single missions: a campaign.lua with one map and its script, or a folder per scenario" },
+  { id = "campaign", label = "Campaigns", description = "A campaign.lua with its missions at the top level, or a folder per campaign" },
+]
+max_size_mb = 50
+contains_code = true
+install = "extract"
+loads_active = true
+
+[[data]]
+id = "s2-gold"
+label = "The Settlers II Gold Edition (DATA and GFX)"
+description = "An installed copy of The Settlers II (Gold Edition), its CD, or the GOG installer. The game copies what it needs once, on first start."
+files = ["DATA/IO/IO.DAT", "setup_the_settlers_2*.exe", "setup_die_siedler_2*.exe"]
+gog = ["Settlers 2 GOLD", "The Settlers 2 GOLD", "The Settlers II Gold"]
+# What Send to my other devices / copy_to take from a found folder (Warpzone 0.3.28): DATA and GFX are read,
+# VIDEO holds the intro; the GOG installer (.exe plus any .bin parts) when that is the source.
+copy = ["DATA", "GFX", "VIDEO", "setup_the_settlers_2*", "setup_die_siedler_2*"]
+downloads = true
+discs = true
+buy = [{ label = "GOG.com", url = "https://www.gog.com/game/the_settlers_2_gold_edition" }]
+present = ["~/.local/share/s25coop/S2/GFX"]
+
+[features]
+singleplayer = true
+bots = true
+local_players = 12
+local_modes = ["shared", "split"]
+online_players = 16
+online_native = true
+archon = true
+resilient = true
+coop_campaign = "enhanced"  # 13g (0.1.66): every Roman mission also with a tribe for each player (local)
+offline = true
+input = ["keyboard", "mouse", "controller"]
+glyphs = true
+common_settings = true
+accounts_per_seat = true
+sync = ["settings", "progress", "saves"]
+warp = true
+warp_online = true
+# Added after the feature review of 2026-11-09 (numbers: our roadmap items).
+view_toggle = true  # 13d (0.1.60): G or Back > "Co-players" splits in the live view of every co-player of the tribe online
+mods = true  # 13e (0.1.64): Maps/Campaigns "Get more" installs from the archive; rooms carry the lockfile, joiners sync it
+spectators = true  # B11e (0.1.61): host allows it on the online party page, others Watch from the Internet page, 10 s behind
+replays = true  # B11a-d: recorded, viewer, account upload/list, stats (land, soldiers, buildings per seat) + victory/defeat events
+replay_resume = true  # 13c (0.1.62): "Play on from here" in a replay (J window, controller Back) -> save -> party page
+# Not planned (matrix review): a co-op game has no ladder or scores; bot training is out of scope for an RTS AI.
+ladder = "n/a"
+leaderboards = "n/a"
+bot_training = "n/a"
+unsupported_reason = { ladder = "A co-op game: players win together, not against each other.", leaderboards = "A co-op game: no scores to rank.", bot_training = "A heavy RTS AI: the computer opponent is tuned in our own arena, there is no bot training mode." }
+friends = true
+achievements = true
+translations = ["en", "de", "fr", "es", "zh-Hans", "ru", "pt-BR"]
+
+[steam]
+name = "The Settlers II: Coop"
+
+[[achievements]]
+id = "first-mission"
+points = 10
+name = { en = "First mission won", de = "Erste Mission gewonnen" }
+description = { en = "Win a mission of any campaign.", de = "Gewinne eine Mission einer beliebigen Kampagne." }
+
+[[achievements]]
+id = "roman-campaign"
+points = 30
+name = { en = "Roman campaign completed", de = "Römische Kampagne abgeschlossen" }
+description = { en = "Finish all missions of the Roman campaign.", de = "Schließe alle Missionen der römischen Kampagne ab." }
+
+[[achievements]]
+id = "roman2-campaign"
+points = 30
+name = { en = "Roman campaign II completed", de = "Römische Kampagne II abgeschlossen" }
+description = { en = "Finish all missions of Roman campaign II.", de = "Schließe alle Missionen der römischen Kampagne II ab." }
+
+[[achievements]]
+id = "world-campaign"
+points = 50
+name = { en = "World campaign completed", de = "Weltkampagne abgeschlossen" }
+description = { en = "Conquer the whole world campaign.", de = "Erobere die ganze Weltkampagne." }
+
+[[achievements]]
+id = "first-win"
+points = 10
+name = { en = "First victory", de = "Erster Sieg" }
+description = { en = "Win a game on any map.", de = "Gewinne ein Spiel auf einer beliebigen Karte." }
+
+[[achievements]]
+id = "won-together"
+points = 20
+name = { en = "Won together", de = "Gemeinsam gewonnen" }
+description = { en = "Win a game playing one tribe together with others.", de = "Gewinne ein Spiel, in dem ihr zusammen ein Volk spielt." }

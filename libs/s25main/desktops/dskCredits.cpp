@@ -9,7 +9,7 @@
 #include "controls/ctrlButton.h"
 #include "controls/ctrlTimer.h"
 #include "drivers/VideoDriverWrapper.h"
-#include "dskMainMenu.h"
+#include "frontend/MenuRoutes.h"
 #include "helpers/mathFuncs.h"
 #include "ingameWindows/iwMsgbox.h"
 #include "lua/GameDataLoader.h"
@@ -270,12 +270,12 @@ dskCredits::dskCredits() : Desktop(LOADER.getImageN("setup013", 0)), itCurEntry(
     entry.lines.push_back(_("Thank you!"));
     entries.push_back(entry);
 
+    // Building entries invalidates the initial end iterator. Text credits do not need the optional game graphics.
+    itCurEntry = entries.begin();
     WorldDescription worldDesc;
     GameDataLoader gdLoader(worldDesc);
     if(!gdLoader.load())
     {
-        WINDOWMANAGER.show(std::make_unique<iwMsgbox>(_("Error"), _("Failed to load game data"), this, MsgboxButton::Ok,
-                                                      MsgboxIcon::ExclamationRed, 0));
         return;
     }
 
@@ -285,12 +285,10 @@ dskCredits::dskCredits() : Desktop(LOADER.getImageN("setup013", 0)), itCurEntry(
 
     if(!LOADER.loadFilesAtGame(worldDesc.get(DescIdx<LandscapeDesc>(0)).mapGfxPath, false, nations, {}))
     {
-        WINDOWMANAGER.show(std::make_unique<iwMsgbox>(_("Error"), _("Failed to load game resources"), this,
-                                                      MsgboxButton::Ok, MsgboxIcon::ExclamationRed, 0));
         return;
     }
 
-    this->itCurEntry = entries.begin();
+    drawBobs_ = true;
 
     if(LOADER.sng_lst.size() > 8)
         LOADER.sng_lst[8]->play(-1);
@@ -303,7 +301,8 @@ void dskCredits::drawImpl()
     Desktop::drawImpl();
     if(itCurEntry != entries.end())
     {
-        drawBobs();
+        if(drawBobs_)
+            drawBobs();
         drawCredit();
     }
 }
@@ -483,7 +482,7 @@ void dskCredits::msgTimer(unsigned timerId)
 
 bool dskCredits::close()
 {
-    WINDOWMANAGER.switchTo(std::make_unique<dskMainMenu>());
+    WINDOWMANAGER.switchTo(frontend::MainMenu());
     return true;
 }
 
@@ -499,6 +498,13 @@ bool dskCredits::msgKeyDown(const KeyEvent&)
 {
     gotoNextPage();
     return true;
+}
+
+bool dskCredits::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    return close();
 }
 
 bool dskCredits::msgLeftUp(const MouseCoords&)

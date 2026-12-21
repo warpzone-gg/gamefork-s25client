@@ -31,7 +31,9 @@
 class GameWithLuaAccess : public Game
 {
 public:
-    GameWithLuaAccess() : Game(GlobalGameSettings(), 0u, createPlayers()) {}
+    explicit GameWithLuaAccess(GlobalGameSettings ggs = GlobalGameSettings())
+        : Game(std::move(ggs), 0u, createPlayers())
+    {}
 
     void executeAICommands()
     {
@@ -78,7 +80,7 @@ public:
     MockLocalGameState localGameState;
     std::vector<MapPoint> hqPositions;
 
-    LuaTestsFixture() : world(game.world_)
+    explicit LuaTestsFixture(GlobalGameSettings ggs = GlobalGameSettings()) : game(std::move(ggs)), world(game.world_)
     {
         game.setLua(std::make_unique<LuaInterfaceGame>(game, localGameState));
         setLua(&world.getLua());

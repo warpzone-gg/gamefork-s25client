@@ -39,6 +39,9 @@ public:
     unsigned getNumLines() const { return static_cast<unsigned>(lines.size()); }
     const std::optional<unsigned>& getSelection() const { return selection_; };
     void setSelection(const std::optional<unsigned>& selection);
+    /// Scrollt so, dass die aktuelle Auswahl sichtbar ist. Ohne Auswahl passiert nichts.
+    /// Meldet NICHTS nach oben - es aendert sich nur, welcher Ausschnitt gezeichnet wird.
+    void ScrollToSelection();
 
     bool msgMouseMove(const MouseCoords& mc) override;
     bool msgLeftDown(const MouseCoords& mc) override;
@@ -46,6 +49,18 @@ public:
     bool msgLeftUp(const MouseCoords& mc) override;
     bool msgWheelUp(const MouseCoords& mc) override;
     bool msgWheelDown(const MouseCoords& mc) override;
+
+    /// Fokusnavigation: Zeilenauswahl ist der Rasterschritt auf der Y-Achse (CanStepValue/
+    /// DoStepValue), Bestaetigen ist Activate.
+    /// Dieselbe Trennung, die es beim Mauspfad zwischen Klick (msgListSelectItem) und
+    /// Doppelklick (msgListChooseItem) schon gibt.
+    bool CanFocus() const override { return !lines.empty() && isVisible(); }
+    bool Activate() override;
+    /// Dieselbe Vorbedingung, die Activate() prueft - siehe ctrlButton::CanActivate.
+    bool CanActivate() const override { return !lines.empty() && isVisible() && getParent() && selection_; }
+    bool CanStepValue(const Position& dir) const override;
+    void DoStepValue(const Position& dir) override;
+    std::optional<ValueRange> GetValueRange() const override;
 
 protected:
     void drawImpl() override;

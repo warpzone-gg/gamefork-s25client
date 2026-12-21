@@ -644,6 +644,16 @@ KeyEvent VideoWinAPI::getModKeyState() const
     return ke;
 }
 
+int VideoWinAPI::GetCharKeyState(const char32_t c) const
+{
+    if(c >= 0x10000)
+        return -1;
+    const SHORT vk = VkKeyScanW(static_cast<WCHAR>(c));
+    if(vk == -1)
+        return -1;
+    return (GetAsyncKeyState(vk & 0xFF) & 0x8000) ? 1 : 0;
+}
+
 void* VideoWinAPI::getMapPointer() const
 {
     return (void*)this->screen;

@@ -12,11 +12,15 @@ enum class Level : uint8_t
 {
     Easy,
     Medium,
-    Hard
+    Hard,
+    Strong ///< s25coop: tuned in the arena (doc/ai/arena.md), added after Hard so old saves keep their levels
 };
+/// s25coop: whether the lobby offers Strong. A tuned level stays off until the arena shows it clearly beats Hard
+/// (doc/ai/arena.md); it is then reachable only through ai-battle and map scripts (setAI(4)).
+constexpr bool strongInLobby = true;
 constexpr auto maxEnumValue(Level)
 {
-    return Level::Hard;
+    return Level::Strong;
 }
 
 enum class Type : uint8_t

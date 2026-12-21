@@ -6,6 +6,8 @@
 #include "DrawPoint.h"
 #include "RTTR_Version.h"
 #include "RttrConfig.h"
+#include "SteamDeckUi.h"
+#include "TvDisplay.h"
 #include "driver/VideoInterface.h"
 #include "drivers/AudioDriverWrapper.h"
 #include "drivers/VideoDriverWrapper.h"
@@ -25,6 +27,20 @@
 #include <boost/filesystem/operations.hpp>
 
 namespace {
+/// The player's name for the lobby: the system user, else a plain default. Launchers and services may start the
+/// game without USER set, and that must not stop it (s25util throws then).
+std::string defaultPlayerName()
+{
+    try
+    {
+        return System::getUserName();
+    } catch(const std::exception&)
+    {
+        const std::string logName = System::getEnvVar("LOGNAME");
+        return logName.empty() ? std::string("Player") : logName;
+    }
+}
+
 #ifdef __ANDROID__
 constexpr bool SHARED_TEXTURES_DEFAULT = false;
 constexpr MapScrollMode MAP_SCROLL_MODE_DEFAULT = MapScrollMode::GrabAndDrag;
@@ -32,11 +48,92 @@ constexpr MapScrollMode MAP_SCROLL_MODE_DEFAULT = MapScrollMode::GrabAndDrag;
 constexpr bool SHARED_TEXTURES_DEFAULT = true;
 constexpr MapScrollMode MAP_SCROLL_MODE_DEFAULT = MapScrollMode::ScrollOpposite;
 #endif
+
+using InterfaceSettings = decltype(Settings::interface);
+
+void setInterfaceDefaults(InterfaceSettings& interface)
+{
+    interface.autosaveInterval = 0;
+    interface.mapScrollMode = MAP_SCROLL_MODE_DEFAULT;
+    interface.enableWindowPinning = false;
+    interface.windowSnapDistance = 8;
+    interface.controllerPanel = false;
+    interface.helpLevel = 0;
+    interface.livingMenu = true;
+}
+
+void readInterface(Settings& s, const libsiedler2::ArchivItem_Ini& iniInterface)
+{
+    auto& interface = s.interface;
+    interface.autosaveInterval = iniInterface.getIntValue("autosave_interval");
+    try
+    {
+        interface.mapScrollMode = static_cast<MapScrollMode>(iniInterface.getIntValue("map_scroll_mode"));
+    } catch(const std::runtime_error&)
+    {
+        interface.mapScrollMode =
+          iniInterface.getBoolValue("invert_mouse") ? MapScrollMode::ScrollSame : MapScrollMode::ScrollOpposite;
+        s25util::warning(
+          "Value 'map_scroll_mode' not found! Using 'invert_mouse' instead - please recheck your settings!");
+    }
+    interface.enableWindowPinning = iniInterface.getValue("enable_window_pinning", false);
+    interface.windowSnapDistance = iniInterface.getValue("window_snap_distance", 8);
+    interface.controllerPanel = iniInterface.getValue("controller_panel", false);
+    const int helpLevel = iniInterface.getValue("help_level", 0);
+    interface.helpLevel = (helpLevel >= 0 && helpLevel <= 2) ? static_cast<unsigned>(helpLevel) : 0u;
+    interface.livingMenu = iniInterface.getValue("living_menu", true);
+}
+
+void readAddons(Settings& s, const libsiedler2::ArchivItem_Ini& iniAddons)
+{
+    for(unsigned addon = 0; addon < iniAddons.size(); ++addon)
+    {
+        const auto* item = dynamic_cast<const libsiedler2::ArchivItem_Text*>(iniAddons.get(addon));
+
+        if(item)
+            s.addons.configuration.insert(std::make_pair(s25util::fromStringClassic<unsigned>(item->getName()),
+                                                         s25util::fromStringClassic<unsigned>(item->getText())));
+    }
+}
+
+void readCampaigns(Settings& s, const libsiedler2::ArchivItem_Ini& iniCampaigns)
+{
+    for(const auto& entry : iniCampaigns)
+    {
+        if(const auto* item = dynamic_cast<const libsiedler2::ArchivItem_Text*>(entry.get()))
+            s.campaigns.readSaveData(item->getName(), item->getText());
+    }
+}
+
+void writeInterface(const InterfaceSettings& interface, libsiedler2::ArchivItem_Ini& iniInterface)
+{
+    iniInterface.setValue("autosave_interval", interface.autosaveInterval);
+    iniInterface.setValue("map_scroll_mode", static_cast<int>(interface.mapScrollMode));
+    iniInterface.setValue("enable_window_pinning", interface.enableWindowPinning);
+    iniInterface.setValue("window_snap_distance", interface.windowSnapDistance);
+    iniInterface.setValue("controller_panel", interface.controllerPanel);
+    iniInterface.setValue("help_level", interface.helpLevel);
+    iniInterface.setValue("living_menu", interface.livingMenu);
+}
+
+void writeAddons(const std::map<unsigned, unsigned>& configuration, libsiedler2::ArchivItem_Ini& iniAddons)
+{
+    iniAddons.clear();
+    for(const auto& it : configuration)
+        iniAddons.setValue(s25util::toStringClassic(it.first), s25util::toStringClassic(it.second));
+}
+
+void writeCampaigns(const CampaignSettings& campaigns, libsiedler2::ArchivItem_Ini& iniCampaigns)
+{
+    iniCampaigns.clear();
+    for(const auto& it : campaigns.createSaveData())
+        iniCampaigns.setValue(it.first, it.second);
+}
 } // namespace
 
 const int Settings::VERSION = 13;
-const std::array<std::string, 10> Settings::SECTION_NAMES = {
-  {"global", "video", "language", "driver", "sound", "lobby", "server", "proxy", "interface", "addons"}};
+const std::array<std::string, 12> Settings::SECTION_NAMES = {
+  {"global", "video", "language", "driver", "sound", "lobby", "server", "proxy", "interface", "addons", "campaigns", "profiles"}};
 
 const std::array<short, 13> Settings::SCREEN_REFRESH_RATES = {
   {-1, 25, 30, 50, 60, 75, 80, 100, 120, 150, 180, 200, 240}};
@@ -89,6 +186,8 @@ void Settings::loadDefaults()
     global.smartCursor = true;
     global.debugMode = false;
     global.showGFInfo = false;
+    global.coopChangelogSeen.clear();
+    global.warpzoneApplied.clear();
     // }
 
     // video
@@ -103,12 +202,19 @@ void Settings::loadDefaults()
     } else
     {
         video.windowedSize = video.fullscreenSize = VIDEODRIVER.MinWindowSize;
-        video.displayMode = DisplayMode::Windowed;
+        // s25coop: start as a borderless window covering the screen at the desktop's own resolution
+        // (the video driver sizes a borderless window to the desktop). No mode switch, and right for the Deck.
+        video.displayMode = DisplayMode::BorderlessWindow;
     }
     video.framerate = 0; // Special value for HW vsync
     video.vbo = true;
     video.sharedTextures = SHARED_TEXTURES_DEFAULT;
     video.guiScale = 0; // special value indicating automatic selection
+    video.steamDeckUi = deck::IsSteamDeck();
+    // Aus: der Auslieferungszustand aendert an der Darstellung von heute NICHTS.
+    video.tvMode = false;
+    video.tvSafeAreaPercent = tv::SAFE_AREA_PERCENT_DEFAULT;
+    video.hdGraphics = false;
     // }
 
     // language
@@ -137,7 +243,7 @@ void Settings::loadDefaults()
     // lobby
     // {
 
-    lobby.name = System::getUserName();
+    lobby.name = defaultPlayerName();
     lobby.portraitIndex = 0;
     lobby.password.clear();
     lobby.savePassword = false;
@@ -153,20 +259,17 @@ void Settings::loadDefaults()
     proxy = ProxySettings();
     proxy.port = 1080;
 
-    // interface
-    // {
-    interface.autosaveInterval = 0;
-    interface.mapScrollMode = MAP_SCROLL_MODE_DEFAULT;
-    interface.enableWindowPinning = false;
-    interface.windowSnapDistance = 8;
-    // }
-
-    // addons
-    // {
-    addons.configuration.clear();
-    // }
+    LoadAccountDefaults();
+    profiles.clear();
 
     loadIngameDefaults();
+}
+
+void Settings::LoadAccountDefaults()
+{
+    setInterfaceDefaults(interface);
+    addons.configuration.clear();
+    campaigns = CampaignSettings{};
 }
 
 void Settings::loadIngameDefaults()
@@ -195,7 +298,7 @@ void Settings::load()
     const auto settingsPath = RTTRCONFIG.expandPath(s25::resources::config);
     try
     {
-        if(libsiedler2::load(settingsPath, settings) != 0 || settings.size() < SECTION_NAMES.size())
+        if(libsiedler2::load(settingsPath, settings) != 0 || settings.size() < SECTION_NAMES.size() - 2)
             throw std::runtime_error("File missing or invalid");
 
         const libsiedler2::ArchivItem_Ini* iniGlobal =
@@ -214,6 +317,10 @@ void Settings::load()
           static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("interface"));
         const libsiedler2::ArchivItem_Ini* iniAddons =
           static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("addons"));
+        const libsiedler2::ArchivItem_Ini* iniCampaigns =
+          static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("campaigns"));
+        const libsiedler2::ArchivItem_Ini* iniProfiles =
+          static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("profiles"));
 
         // Is one of the categories missing?
         if(!iniGlobal || !iniVideo || !iniLanguage || !iniDriver || !iniSound || !iniLobby || !iniServer || !iniProxy
@@ -239,6 +346,8 @@ void Settings::load()
         global.smartCursor = iniGlobal->getValue("smartCursor", true);
         global.debugMode = iniGlobal->getValue("debugMode", false);
         global.showGFInfo = iniGlobal->getValue("showGFInfo", false);
+        global.coopChangelogSeen = iniGlobal->getValue("coop_changelog_seen", "");
+        global.warpzoneApplied = iniGlobal->getValue("warpzone_applied", "");
         // };
 
         // video
@@ -261,6 +370,15 @@ void Settings::load()
         video.vbo = iniVideo->getBoolValue("vbo");
         video.sharedTextures = iniVideo->getBoolValue("shared_textures");
         video.guiScale = iniVideo->getValue("gui_scale", 0);
+        // Existing configurations keep their current automatic scale even on a Deck.
+        video.steamDeckUi = iniVideo->getValue("steam_deck_ui", false);
+        // Fehlende Schluessel (jede bestehende Konfiguration) liefern hier den Aus-Zustand.
+        video.tvMode = iniVideo->getValue("tv_mode", false);
+        // getValue liefert einen INT, und der darf in der Datei alles sein - die Pruefung steht
+        // deshalb noch in der signierten Achse (tv::SanitizeSafeAreaPercent).
+        video.tvSafeAreaPercent = tv::SanitizeSafeAreaPercent(
+          iniVideo->getValue("tv_safe_area", static_cast<int>(tv::SAFE_AREA_PERCENT_DEFAULT)));
+        video.hdGraphics = iniVideo->getValue("hd_graphics", false);
         // };
 
         if(video.fullscreenSize.width == 0 || video.fullscreenSize.height == 0 || video.windowedSize.width == 0
@@ -299,7 +417,7 @@ void Settings::load()
         // }
 
         if(lobby.name.empty())
-            lobby.name = System::getUserName();
+            lobby.name = defaultPlayerName();
 
         if(lobby.portraitIndex >= Portraits.size())
         {
@@ -333,33 +451,36 @@ void Settings::load()
         else if(proxy.type == ProxyType::Socks4 && server.ipv6)
             server.ipv6 = false;
 
-        // interface
+        readInterface(*this, *iniInterface);
+        readAddons(*this, *iniAddons);
+        // Optional: configs written before campaign progress existed have no such section and keep their settings
+        if(iniCampaigns)
+            readCampaigns(*this, *iniCampaigns);
+
+        // profiles
         // {
-        interface.autosaveInterval = iniInterface->getIntValue("autosave_interval");
-        try
+        // Optional as well: configs from before profiles existed have none
+        profiles.clear();
+        if(iniProfiles)
         {
-            interface.mapScrollMode = static_cast<MapScrollMode>(iniInterface->getIntValue("map_scroll_mode"));
-        } catch(const std::runtime_error&)
-        {
-            interface.mapScrollMode =
-              iniInterface->getBoolValue("invert_mouse") ? MapScrollMode::ScrollSame : MapScrollMode::ScrollOpposite;
-            s25util::warning(
-              "Value 'map_scroll_mode' not found! Using 'invert_mouse' instead - please recheck your settings!");
+            std::string lastHost, lastHostAccount;
+            for(const auto& entry : *iniProfiles)
+            {
+                if(const auto* item = dynamic_cast<const libsiedler2::ArchivItem_Text*>(entry.get()))
+                {
+                    if(item->getName() == "last_host")
+                        lastHost = item->getText();
+                    else if(item->getName() == "last_host_account")
+                        lastHostAccount = item->getText();
+                    else
+                        profiles.ReadSaveData(item->getName(), item->getText());
+                }
+            }
+            profiles.SetLastHost(lastHost);
+            // After the name: picking a host forgets the stored account
+            profiles.ReadSaveData("last_host_account", lastHostAccount);
         }
-        interface.enableWindowPinning = iniInterface->getValue("enable_window_pinning", false);
-        interface.windowSnapDistance = iniInterface->getValue("window_snap_distance", 8);
         // }
-
-        // addons
-        // {
-        for(unsigned addon = 0; addon < iniAddons->size(); ++addon)
-        {
-            const auto* item = dynamic_cast<const libsiedler2::ArchivItem_Text*>(iniAddons->get(addon));
-
-            if(item)
-                addons.configuration.insert(std::make_pair(s25util::fromStringClassic<unsigned>(item->getName()),
-                                                           s25util::fromStringClassic<unsigned>(item->getText())));
-        }
 
         loadIngame();
         // }
@@ -370,6 +491,78 @@ void Settings::load()
         loadDefaults();
         save();
     }
+}
+
+void Settings::SetAccountFile(const bfs::path& file)
+{
+    accountFile_ = file;
+}
+
+void Settings::LoadAccount()
+{
+    LoadAccountDefaults();
+    if(accountFile_.empty())
+        return;
+    libsiedler2::Archiv account;
+    boost::system::error_code ec;
+    if(!bfs::exists(accountFile_, ec))
+        return; // a new account starts with the defaults
+    try
+    {
+        if(libsiedler2::load(accountFile_, account) != 0)
+            throw std::runtime_error("File invalid");
+        if(const auto* ini = dynamic_cast<const libsiedler2::ArchivItem_Ini*>(account.find("interface")))
+            readInterface(*this, *ini);
+        if(const auto* ini = dynamic_cast<const libsiedler2::ArchivItem_Ini*>(account.find("addons")))
+            readAddons(*this, *ini);
+        if(const auto* ini = dynamic_cast<const libsiedler2::ArchivItem_Ini*>(account.find("campaigns")))
+            readCampaigns(*this, *ini);
+    } catch(const std::runtime_error& e)
+    {
+        // Kept aside, never overwritten: the next save would replace the account's progress with the defaults.
+        bfs::path kept = accountFile_;
+        kept += ".bad";
+        boost::system::error_code renameError;
+        bfs::rename(accountFile_, kept, renameError);
+        s25util::warning(std::string("Could not use account settings from \"") + accountFile_.string()
+                         + "\", using default values (the file is kept as " + kept.filename().string()
+                         + "). Reason: " + e.what());
+        LoadAccountDefaults();
+    }
+}
+
+bool Settings::SaveAccountTo(const bfs::path& file) const
+{
+    libsiedler2::Archiv account;
+    account.alloc(3);
+    auto iniInterface = std::make_unique<libsiedler2::ArchivItem_Ini>("interface");
+    auto iniAddons = std::make_unique<libsiedler2::ArchivItem_Ini>("addons");
+    auto iniCampaigns = std::make_unique<libsiedler2::ArchivItem_Ini>("campaigns");
+    writeInterface(interface, *iniInterface);
+    writeAddons(addons.configuration, *iniAddons);
+    writeCampaigns(campaigns, *iniCampaigns);
+    account.set(0, std::move(iniInterface));
+    account.set(1, std::move(iniAddons));
+    account.set(2, std::move(iniCampaigns));
+    // Written aside and then renamed: a crash while writing never leaves a half file as the account's progress.
+    bfs::path tmp = file;
+    tmp.replace_extension(".new.ini"); // libsiedler2 picks the format by the extension
+    boost::system::error_code ec;
+    if(libsiedler2::write(tmp, account) != 0)
+    {
+        s25util::warning(std::string("Could not write account settings to \"") + file.string() + "\"");
+        bfs::remove(tmp, ec);
+        return false;
+    }
+    bfs::permissions(tmp, bfs::owner_read | bfs::owner_write, ec);
+    bfs::rename(tmp, file, ec);
+    if(ec)
+    {
+        s25util::warning(std::string("Could not write account settings to \"") + file.string() + "\": " + ec.message());
+        bfs::remove(tmp, ec);
+        return false;
+    }
+    return true;
 }
 
 void Settings::loadIngame()
@@ -436,10 +629,12 @@ void Settings::save()
     libsiedler2::ArchivItem_Ini* iniProxy = static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("proxy"));
     libsiedler2::ArchivItem_Ini* iniInterface = static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("interface"));
     libsiedler2::ArchivItem_Ini* iniAddons = static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("addons"));
+    libsiedler2::ArchivItem_Ini* iniCampaigns = static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("campaigns"));
+    libsiedler2::ArchivItem_Ini* iniProfiles = static_cast<libsiedler2::ArchivItem_Ini*>(settings.find("profiles"));
 
     // Is one of the categories missing?
     RTTR_Assert(iniGlobal && iniVideo && iniLanguage && iniDriver && iniSound && iniLobby && iniServer && iniProxy
-                && iniInterface && iniAddons);
+                && iniInterface && iniAddons && iniCampaigns && iniProfiles);
 
     // global
     // {
@@ -450,6 +645,8 @@ void Settings::save()
     iniGlobal->setValue("smartCursor", global.smartCursor);
     iniGlobal->setValue("debugMode", global.debugMode);
     iniGlobal->setValue("showGFInfo", global.showGFInfo);
+    iniGlobal->setValue("coop_changelog_seen", global.coopChangelogSeen);
+    iniGlobal->setValue("warpzone_applied", global.warpzoneApplied);
     // };
 
     // video
@@ -464,6 +661,10 @@ void Settings::save()
     iniVideo->setValue("vbo", video.vbo);
     iniVideo->setValue("shared_textures", video.sharedTextures);
     iniVideo->setValue("gui_scale", video.guiScale);
+    iniVideo->setValue("steam_deck_ui", video.steamDeckUi);
+    iniVideo->setValue("tv_mode", video.tvMode);
+    iniVideo->setValue("tv_safe_area", video.tvSafeAreaPercent);
+    iniVideo->setValue("hd_graphics", video.hdGraphics);
     // };
 
     // language
@@ -509,19 +710,24 @@ void Settings::save()
     iniProxy->setValue("typ", static_cast<int>(proxy.type));
     // }
 
-    // interface
-    // {
-    iniInterface->setValue("autosave_interval", interface.autosaveInterval);
-    iniInterface->setValue("map_scroll_mode", static_cast<int>(interface.mapScrollMode));
-    iniInterface->setValue("enable_window_pinning", interface.enableWindowPinning);
-    iniInterface->setValue("window_snap_distance", interface.windowSnapDistance);
-    // }
+    if(accountFile_.empty())
+    {
+        writeInterface(interface, *iniInterface);
+        writeAddons(addons.configuration, *iniAddons);
+        writeCampaigns(campaigns, *iniCampaigns);
+    } else
+    {
+        // The account's values go to its own file; CONFIG.INI keeps neutral ones (it is the machine's).
+        auto neutral = interface;
+        setInterfaceDefaults(neutral);
+        writeInterface(neutral, *iniInterface);
+        SaveAccountTo(accountFile_);
+    }
 
-    // addons
+    // profiles
     // {
-    iniAddons->clear();
-    for(const auto& it : addons.configuration)
-        iniAddons->setValue(s25util::toStringClassic(it.first), s25util::toStringClassic(it.second));
+    for(const auto& it : profiles.CreateSaveData())
+        iniProfiles->setValue(it.first, it.second);
     // }
 
     bfs::path settingsPath = RTTRCONFIG.expandPath(s25::resources::config);

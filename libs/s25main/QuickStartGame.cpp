@@ -11,7 +11,10 @@
 #include "desktops/dskGameLoader.h"
 #include "desktops/dskSelectMap.h"
 #include "ingameWindows/iwConnecting.h"
+#include "ingameWindows/iwMsgbox.h"
 #include "ingameWindows/iwMusicPlayer.h"
+#include "frontend/MenuRoutes.h"
+#include "warpzone/Replays.h"
 #include "network/ClientInterface.h"
 #include "network/CreateServerInfo.h"
 #include "network/GameClient.h"
@@ -19,6 +22,8 @@
 #include "s25util/Log.h"
 #include "s25util/strAlgos.h"
 #include <boost/filesystem.hpp>
+#include <cstdint>
+#include <vector>
 
 class SwitchOnStart : public ClientInterface
 {
@@ -38,20 +43,39 @@ std::vector<AI::Info> parseAIOptions(const std::vector<std::string>& aiOptions)
 
     for(const std::string& aiOption : aiOptions)
     {
+        // "aijh" (hard), or with a level: "aijh:easy|medium|hard|strong" (s25coop arena, doc/ai/arena.md)
         const auto aiOptionLower = s25util::toLower(aiOption);
+        const auto colon = aiOptionLower.find(':');
+        const std::string name = aiOptionLower.substr(0, colon);
         AI::Type type = AI::Type::Dummy;
-        if(aiOptionLower == "aijh")
+        if(name == "aijh")
             type = AI::Type::Default;
-        else if(aiOptionLower != "dummy")
+        else if(name != "dummy")
             throw std::invalid_argument("Invalid AI player name: " + aiOptionLower);
 
-        aiInfos.push_back({type, AI::Level::Hard});
+        AI::Level level = AI::Level::Hard;
+        if(colon != std::string::npos)
+        {
+            const std::string levelName = aiOptionLower.substr(colon + 1);
+            if(levelName == "easy")
+                level = AI::Level::Easy;
+            else if(levelName == "medium")
+                level = AI::Level::Medium;
+            else if(levelName == "hard")
+                level = AI::Level::Hard;
+            else if(levelName == "strong")
+                level = AI::Level::Strong;
+            else
+                throw std::invalid_argument("Invalid AI level: " + aiOptionLower);
+        }
+        aiInfos.push_back({type, level});
     }
 
     return aiInfos;
 }
 
-bool quickStartGame(const boost::filesystem::path& mapOrReplayPath, const std::vector<std::string>& ais)
+bool quickStartGame(const boost::filesystem::path& mapOrReplayPath, const std::vector<std::string>& ais,
+                    const unsigned numLocalPlayers, const bool sharePlayer)
 {
     if(!exists(mapOrReplayPath))
     {
@@ -67,8 +91,8 @@ bool quickStartGame(const boost::filesystem::path& mapOrReplayPath, const std::v
     if(SETTINGS.sound.musicEnabled)
         MUSICPLAYER.play();
 
-    // An AI-battle is a single-player game.
-    const bool isSinglePlayer = !ais.empty();
+    // An AI-battle and a splitscreen game are single-player (i.e. purely local) games.
+    const bool isSinglePlayer = !ais.empty() || numLocalPlayers > 1;
     std::vector<AI::Info> aiInfos;
     try
     {
@@ -92,7 +116,27 @@ bool quickStartGame(const boost::filesystem::path& mapOrReplayPath, const std::v
            && GAMECLIENT.hostGame(csi, {mapOrReplayPath, MapType::OldMap})))
     {
         GAMECLIENT.setAIBattlePlayers(std::move(aiInfos));
+        if(numLocalPlayers > 1 && sharePlayer)
+            GAMECLIENT.SetSharedLocalViews(numLocalPlayers - 1);
+        else if(numLocalPlayers > 1)
+        {
+            std::vector<uint8_t> additionalLocalPlayers;
+            for(unsigned i = 1; i < numLocalPlayers; i++)
+                additionalLocalPlayers.push_back(static_cast<uint8_t>(i));
+            GAMECLIENT.SetAdditionalLocalPlayers(std::move(additionalLocalPlayers));
+        }
         WINDOWMANAGER.showAfterSwitch(std::make_unique<iwConnecting>(csi.type, nullptr));
+        return true;
+    } else if(extension == warpzone::replays::fileExtension)
+    {
+        SwitchOnStart switchOnStart;
+        if(GAMECLIENT.StartWzReplay(mapOrReplayPath))
+            return true;
+        // Show why instead of quitting: the launcher started us for this replay
+        WINDOWMANAGER.switchTo(frontend::MainMenu());
+        WINDOWMANAGER.showAfterSwitch(std::make_unique<iwMsgbox>(_("Error while playing replay!"),
+                                                                 GAMECLIENT.GetWzReplayError(), nullptr,
+                                                                 MsgboxButton::Ok, MsgboxIcon::ExclamationRed));
         return true;
     } else
     {

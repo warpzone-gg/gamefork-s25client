@@ -9,7 +9,7 @@
 
 #include "desktops/dskDirectIP.h"
 #include "desktops/dskLAN.h"
-#include "desktops/dskMainMenu.h"
+#include "frontend/MenuRoutes.h"
 #include "ingameWindows/iwLobbyConnect.h"
 
 /** @class dskMultiPlayer
@@ -33,6 +33,14 @@ dskMultiPlayer::dskMultiPlayer()
     addImage(11, DrawPoint(20, 20), LOADER.getImageN("logo", 0));
 }
 
+bool dskMultiPlayer::Msg_PadCommand(unsigned, const PadButton button)
+{
+    if(button != PadButton::B)
+        return false;
+    msgButtonClick(6); // The existing Back action.
+    return true;
+}
+
 void dskMultiPlayer::msgButtonClick(const unsigned ctrl_id)
 {
     switch(ctrl_id)
@@ -47,7 +55,7 @@ void dskMultiPlayer::msgButtonClick(const unsigned ctrl_id)
             WINDOWMANAGER.switchTo(std::make_unique<dskDirectIP>());
             break;
         case 6: // Zurück
-            WINDOWMANAGER.switchTo(std::make_unique<dskMainMenu>());
+            WINDOWMANAGER.switchTo(frontend::MainMenu());
             break;
     }
 }

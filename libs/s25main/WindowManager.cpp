@@ -16,9 +16,12 @@
 #include "drivers/ScreenResizeEvent.h"
 #include "drivers/VideoDriverWrapper.h"
 #include "files.h"
+#include "frontend/MenuShell.h"
 #include "helpers/pointerContainerUtils.h"
 #include "helpers/reverse.h"
 #include "ingameWindows/IngameWindow.h"
+#include "input/InputMode.h"
+#include "input/MenuPadInput.h"
 #include "ogl/FontStyle.h"
 #include "ogl/SoundEffectItem.h"
 #include "ogl/glFont.h"
@@ -39,17 +42,38 @@ constexpr std::make_unsigned_t<T> square(T x)
 } // namespace
 
 WindowManager::WindowManager()
-    : cursor_(Cursor::Hand), disable_mouse(false), lastMousePos(Position::invalid()), curRenderSize(0, 0),
-      lastLeftClickTime(0), lastLeftClickPos(0, 0)
+    : curWindowOwner_(SHARED_WINDOW_OWNER), ownerObserver_(nullptr), cursor_(Cursor::Hand), disable_mouse(false),
+      lastMousePos(Position::invalid()), curRenderSize(0, 0), lastLeftClickTime(0), lastLeftClickPos(0, 0),
+      padInput_(std::make_unique<MenuPadInput>()), lastPadTick_(0), hasPadTick_(false)
 {}
 
 WindowManager::~WindowManager() = default;
 
+void WindowManager::setWindowOwner(const unsigned ownerIdx)
+{
+    curWindowOwner_ = ownerIdx;
+    if(ownerObserver_)
+        ownerObserver_->OnWindowOwnerChanged(ownerIdx);
+}
+
+WindowManager::ScopedWindowOwner::ScopedWindowOwner(WindowManager& wm, const unsigned ownerIdx)
+    : wm_(wm), previous_(wm.curWindowOwner_)
+{
+    wm_.setWindowOwner(ownerIdx);
+}
+
+WindowManager::ScopedWindowOwner::~ScopedWindowOwner()
+{
+    wm_.setWindowOwner(previous_);
+}
+
 void WindowManager::cleanUp()
 {
+    padInput_->reset();
     windows.clear();
     curDesktop.reset();
     nextdesktop.reset();
+    frontend::MenuShell::StopRunning();
 }
 
 void WindowManager::setCursor(Cursor cursor)
@@ -83,6 +107,20 @@ void WindowManager::draw()
     if(!curDesktop)
         return;
 
+    // Vor dem Zeichnen, damit dieser Frame schon zeigt, was das Pad gerade ausgeloest hat -
+    // dieselbe Stellung, die dskGameInterface mit msgPaintBefore -> Run -> UpdateInput hat.
+    PumpPadInput();
+    // Ein Padknopf kann den Desktop gewechselt haben (Hauptmenue -> Einzelspieler). Der Wechsel
+    // ist nur VORGEMERKT; ihn erst im naechsten Frame zu vollziehen hiesse, diesen Frame noch
+    // den alten Desktop zu zeichnen - genau das, was WindowManager::Draw fuer den Mauspfad
+    // oben schon vermeidet.
+    if(nextdesktop)
+    {
+        doDesktopSwitch();
+        if(!curDesktop)
+            return;
+    }
+
     curDesktop->msgPaintBefore();
     curDesktop->draw();
     curDesktop->msgPaintAfter();
@@ -91,6 +129,11 @@ void WindowManager::draw()
     closeMarkedIngameWnds();
     for(auto& wnd : windows)
     {
+        // Ein Fenster zeichnet nicht nur - hier feuern auch seine Timer (ctrlTimer -> msgTimer),
+        // und daraus koennen Kommandos entstehen (TransmitSettingsIgwAdapter sendet aus einem
+        // 2-Sekunden-Timer). Ohne diese Klammer buchte das auf den Hauptspieler, egal wem das
+        // Fenster gehoert.
+        const ScopedWindowOwner ownerScope(*this, wnd->getOwner());
         // If the window is not minimized, call paintAfter
         if(!wnd->isMinimized())
             wnd->msgPaintBefore();
@@ -100,8 +143,88 @@ void WindowManager::draw()
             wnd->msgPaintAfter();
     }
 
+    // Der Fokusrahmen der Padnavigation liegt UEBER allem, was er umrahmen kann - genau die
+    // Stellung, die IngameWindow::msgPaintAfter ihm innerhalb eines Fensters gibt
+    // (IngameWindow.cpp:520-530). Ohne benutztes Pad zeichnet DrawRings nichts.
+    padInput_->DrawRings();
+
     drawToolTip();
     drawCursor();
+}
+
+namespace {
+/// What the players use (B8): every pad event passes here once, in menus and in the game.
+void feedInputMode(const std::vector<PadEvent>& events)
+{
+    for(const PadEvent& ev : events)
+    {
+        switch(ev.type)
+        {
+            case PadEvent::Type::Connected: input::PadConnected(); break;
+            case PadEvent::Type::Disconnected: input::PadDisconnected(); break;
+            case PadEvent::Type::Button:
+                if(ev.down)
+                    input::PadUsed();
+                break;
+            case PadEvent::Type::Axis:
+                if(ev.value > 0.5f || ev.value < -0.5f) // a deliberate push, not stick drift
+                    input::PadUsed();
+                break;
+        }
+    }
+}
+} // namespace
+
+void WindowManager::PumpPadInput()
+{
+    // NUR abholen, wenn der aktuelle Desktop es will. Waehrend einer Partie liefert
+    // dskGameInterface hier false und holt selbst ab (dskGameInterface::UpdateInput); es gibt
+    // damit keinen Frame, in dem zwei Stellen dieselbe Warteschlange leeren.
+    if(!curDesktop || !curDesktop->WantsPadInput())
+    {
+        // Die Uhr wieder anhalten: sonst kaeme nach einer Stunde Partie der erste Menueframe
+        // mit einer Stunde elapsedMs an, und die Wiederholrate der Fokusnavigation saehe einen
+        // Sprung, den niemand ausgeloest hat.
+        hasPadTick_ = false;
+        return;
+    }
+    IVideoDriver* const driver = VIDEODRIVER.getDriver();
+    if(!driver)
+        return;
+
+    const unsigned now = VIDEODRIVER.getTickCount();
+    const unsigned elapsedMs = (hasPadTick_ && now >= lastPadTick_) ? now - lastPadTick_ : 0u;
+    lastPadTick_ = now;
+    hasPadTick_ = true;
+
+    padEvents_.clear();
+    driver->FetchPadEvents(padEvents_);
+    feedInputMode(padEvents_);
+
+    // Wurzel der Navigation: das oberste Fenster, das noch lebt - sonst der Desktop. Ohne diese
+    // Zeile bliebe der Padpfad an jeder Nachrichtenbox und an iwConnecting stehen, also mitten
+    // auf dem Weg von der Kartenauswahl in die Lobby.
+    IngameWindow* topWnd = nullptr;
+    for(auto it = windows.rbegin(); it != windows.rend(); ++it)
+    {
+        if(!(*it)->shouldBeClosed())
+        {
+            topWnd = it->get();
+            break;
+        }
+    }
+    padInput_->Pump(padEvents_, elapsedMs, curDesktop.get(), topWnd);
+}
+
+void WindowManager::NotifyPadDevices(const std::vector<PadEvent>& events)
+{
+    feedInputMode(events); // the game's frame: it fetched them
+    PadRouter& router = padInput_->GetRouter();
+    for(const PadEvent& ev : events)
+    {
+        if(ev.type == PadEvent::Type::Connected || ev.type == PadEvent::Type::Disconnected)
+            router.OnEvent(ev);
+    }
 }
 
 bool WindowManager::isDesktopActive() const
@@ -137,15 +260,32 @@ void WindowManager::relayKeyboardMessage(KeyboardMsgHandler msg, const KeyEvent&
             return !wnd->shouldBeClosed() && !(escape && wnd->isPinned());
         });
         if(itActiveWnd != windows.rend() && (*itActiveWnd)->getCloseBehavior() != CloseBehavior::Custom)
-            (*itActiveWnd)->close();
-    } else if(!CALL_MEMBER_FN(*windows.back(), msg)(ke)) // send to active window
-    {
-        // If not handled yet, relay to active window
-        if(!windows.back()->relayKeyboardMessage(msg, ke))
         {
-            // If message was not handled send to desktop
-            CALL_MEMBER_FN(*curDesktop, msg)(ke);
-            curDesktop->relayKeyboardMessage(msg, ke);
+            // BEFUND B: auch das SCHLIESSEN gehoert dem Besitzer. Close() ist bei den
+            // Wirtschaftsfenstern kein blosses Vormerken, sondern die Stelle, an der die
+            // aufgelaufenen Einstellungen gesendet werden (TransmitSettingsIgwAdapter::Close).
+            // Ohne diese Klammer lief dieser Zweig - anders als der else-Zweig darunter -
+            // ungeklammert, und der handelnde Spieler waere der Hauptspieler gewesen.
+            // Einzelspieler: der Besitzer ist 0 oder SHARED_WINDOW_OWNER, also unveraendert.
+            const ScopedWindowOwner ownerScope(*this, (*itActiveWnd)->getOwner());
+            (*itActiveWnd)->close();
+        }
+    } else
+    {
+        // Ab hier handelt der Besitzer des Fensters, in das zugestellt wird - nicht der
+        // Hauptspieler. Damit erbt auch jedes Fenster, das von hier aus geoeffnet wird, den
+        // Besitzer des ausloesenden Fensters.
+        IngameWindow& target = *windows.back();
+        const ScopedWindowOwner ownerScope(*this, target.getOwner());
+        if(!CALL_MEMBER_FN(target, msg)(ke)) // send to active window
+        {
+            // If not handled yet, relay to active window
+            if(!target.relayKeyboardMessage(msg, ke))
+            {
+                // If message was not handled send to desktop
+                CALL_MEMBER_FN(*curDesktop, msg)(ke);
+                curDesktop->relayKeyboardMessage(msg, ke);
+            }
         }
     }
 }
@@ -156,6 +296,13 @@ void WindowManager::relayMouseMessage(MouseMsgHandler msg, const MouseCoords& mc
         window = getActiveWindow();
     if(window)
     {
+        // Dasselbe fuer den Mauspfad: der BESITZ des Fensters schlaegt die Geometrie. Ein
+        // Fenster, das ueber dem Viewport eines anderen liegt, wirkt weiterhin fuer seinen
+        // Besitzer. Ist das Ziel der Desktop, bleibt die Klammer, wie sie ist - dort entscheidet
+        // der Desktop selbst, wem die Eingabe gehoert.
+        std::optional<ScopedWindowOwner> ownerScope;
+        if(const auto* iw = dynamic_cast<const IngameWindow*>(window))
+            ownerScope.emplace(*this, iw->getOwner());
         // If no sub-window/control handled the message, let the window itself handle it
         if(!window->relayMouseMessage(msg, mc))
             CALL_MEMBER_FN(*window, msg)(mc);
@@ -216,6 +363,27 @@ IngameWindow* WindowManager::findWindowAtPos(const Position& pos) const
     // Fenster durchgehen ( von hinten nach vorn, da die vordersten ja zuerst geprüft werden müssen !! )
     for(const auto& window : helpers::reverse(windows))
     {
+        // WAS NICHT GEZEICHNET WIRD, DARF DIE MAUS NICHT FANGEN (Befund K3, Phase 13).
+        //
+        // Der GEMESSENE Fehler: das Kreismenue eines Padspielers setzt das Fenster, dessen
+        // Knoepfe es im Kreis zeigt, auf setVisible(false) und laesst es mit unveraendertem
+        // Rechteck im Stapel stehen. Diese Schleife fragte die Sichtbarkeit nicht. Bei zwei
+        // Sitzplaetzen liegt das unsichtbare Ringfenster mitten in der Karte, die der Mensch an
+        // der Maus dort sieht. Sein Rechtsklick landete im Fenster - msgRightDown schliesst
+        // das gefundene Fenster VOR jedem Weiterreichen -, kam auf der Karte nie an und riss
+        // dem Padspieler nebenbei den Ring weg. Der Linksklick wurde nach derselben Kette
+        // verschluckt.
+        //
+        // FUER DEN HEUTIGEN EINZELSPIELER AENDERT DAS NICHTS: ein unsichtbares IngameWindow
+        // entsteht an genau EINER Stelle im ganzen Baum, naemlich beim Oeffnen des Rings
+        // (dskGameInterface::OpenRing). Ohne Pad gibt es keinen Ring, also kein unsichtbares
+        // Fenster - die Bedingung hier trifft dann nie zu.
+        //
+        // Im Fensterinneren gilt dieselbe Regel schon laenger: Window::relayMouseMessage prueft
+        // visible_, IngameWindow::isMessageRelayAllowed prueft isVisible(). Nur dieser Einstieg
+        // fragte nicht - und er ist der einzige, der ohne Weiterreichen schliesst.
+        if(!window->isVisible())
+            continue;
         // FensterRect für Kollisionsabfrage
         Rect windowRect = window->getDrawRect();
 
@@ -231,11 +399,23 @@ IngameWindow* WindowManager::findWindowAtPos(const Position& pos) const
     return nullptr;
 }
 
-IngameWindow* WindowManager::findNonModalWindow(unsigned id) const
+IngameWindow* WindowManager::findNonModalWindow(unsigned id, unsigned owner) const
 {
-    auto itWnd = helpers::findIf(
-      windows, [id](const auto& wnd) { return !wnd->shouldBeClosed() && !wnd->isModal() && wnd->getID() == id; });
+    auto itWnd = helpers::findIf(windows, [id, owner](const auto& wnd) {
+        return !wnd->shouldBeClosed() && !wnd->isModal() && wnd->getID() == id && wnd->getOwner() == owner;
+    });
     return itWnd == windows.end() ? nullptr : itWnd->get();
+}
+
+std::vector<IngameWindow*> WindowManager::FindNonModalWindows(unsigned id) const
+{
+    std::vector<IngameWindow*> result;
+    for(const auto& wnd : windows)
+    {
+        if(!wnd->shouldBeClosed() && !wnd->isModal() && wnd->getID() == id)
+            result.push_back(wnd.get());
+    }
+    return result;
 }
 
 Window* WindowManager::findAndActivateWindow(const Position mousePos)
@@ -266,6 +446,7 @@ Window* WindowManager::getActiveWindow() const
 
 void WindowManager::msgLeftDown(MouseCoords mc)
 {
+    input::MouseClicked();
     // play click sound
     SoundEffectItem* sound = LOADER.getSoundN("sound", 112);
     if(sound)
@@ -314,6 +495,7 @@ void WindowManager::msgLeftUp(MouseCoords mc)
 
 void WindowManager::msgRightDown(const MouseCoords& mc)
 {
+    input::MouseClicked();
     if(!curDesktop)
         return;
 
@@ -335,7 +517,12 @@ void WindowManager::msgRightDown(const MouseCoords& mc)
             if(foundWindow->getCloseBehavior() == CloseBehavior::Regular)
             {
                 if(!foundWindow->isPinned())
+                {
+                    // Dieselbe Klammer wie im Tastaturpfad (BEFUND B): der Rechtsklick schliesst
+                    // im Namen des Fensterbesitzers, nicht im Namen des Hauptspielers.
+                    const ScopedWindowOwner ownerScope(*this, foundWindow->getOwner());
                     foundWindow->close();
+                }
                 return;
             }
         }
@@ -373,12 +560,14 @@ void WindowManager::msgWheelDown(const MouseCoords& mc)
 
 void WindowManager::msgMouseMove(const MouseCoords& mc)
 {
+    input::MouseMoved(mc.pos);
     lastMousePos = mc.pos;
     relayMouseMessage(&Window::msgMouseMove, mc);
 }
 
 void WindowManager::msgKeyDown(const KeyEvent& ke)
 {
+    input::KeyUsed();
     if(ke.alt && (ke.kt == KeyType::Return))
     {
         // Switch Fullscreen/Windowed
@@ -413,8 +602,7 @@ void WindowManager::msgScreenResize(const Extent& newSize)
     if(newSize == curRenderSize)
         return;
 
-    constexpr Extent minSize(VideoDriverWrapper::MinWindowSize.width, VideoDriverWrapper::MinWindowSize.height);
-    ScreenResizeEvent sr(curRenderSize, elMax(minSize, newSize));
+    ScreenResizeEvent sr(curRenderSize, elMax(VideoDriverWrapper::MinUiSize, newSize));
     curRenderSize = sr.newSize;
 
     // Don't change fullscreen size (only in menu)
@@ -445,11 +633,25 @@ IngameWindow* WindowManager::getTopMostWindow() const
         return windows.back().get();
 }
 
+IngameWindow* WindowManager::getTopMostWindow(const unsigned owner) const
+{
+    for(const auto& wnd : helpers::reverse(windows))
+    {
+        if(wnd->getOwner() == owner || wnd->getOwner() == SHARED_WINDOW_OWNER)
+            return wnd.get();
+    }
+    return nullptr;
+}
+
 void WindowManager::doClose(IngameWindow* window)
 {
     const auto it = helpers::findPtr(windows, window);
 
     RTTR_Assert(it != windows.end());
+
+    // Auch das Schliessen gehoert dem Besitzer: msgWindowClosed und alles, was ein Fenster
+    // beim Aufraeumen noch ausloest, laeuft in seinem Namen.
+    const ScopedWindowOwner ownerScope(*this, window->getOwner());
 
     setToolTip(nullptr, "");
 
@@ -459,6 +661,10 @@ void WindowManager::doClose(IngameWindow* window)
     // Remove from list and notify parent, hold onto it till parent is notified
     const auto tmpHolder = std::move(*it);
     windows.erase(it);
+    // Die Padnavigation kann in genau diesem Fenster gestanden haben. Deterministisch hier
+    // abmelden, statt sich auf einen Destruktor-Backstop zu verlassen: FocusPath::GetRoot ist
+    // ein roher Zeiger, und der naechste Frame vergliche ihn mit einer neuen Wurzel.
+    padInput_->OnRootDestroyed(tmpHolder.get());
     if(isActiveWnd)
     {
         if(windows.empty())
@@ -469,12 +675,21 @@ void WindowManager::doClose(IngameWindow* window)
     curDesktop->msgWindowClosed(*tmpHolder);
 }
 
+void WindowManager::close(const unsigned id, const unsigned owner)
+{
+    for(auto& wnd : windows)
+    {
+        if(wnd->getID() == id && wnd->getOwner() == owner && !wnd->shouldBeClosed())
+            wnd->close();
+    }
+}
+
 /**
- *  Closes _ALL_ windows with the given ID
+ *  Closes _ALL_ windows with the given ID, in every view
  *
  *  @param[in] id ID of the window to be closed
  */
-void WindowManager::close(unsigned id)
+void WindowManager::CloseAll(const unsigned id)
 {
     for(auto& wnd : windows)
     {
@@ -504,8 +719,20 @@ void WindowManager::doDesktopSwitch()
     if(curDesktop)
         windows.clear();
 
+    // Der Fokus der Padnavigation gehoert immer in den Bildschirm, der gerade da ist. Beim
+    // Desktopwechsel wird die gesamte Fensterliste geraeumt, ohne dass msgWindowClosed laeuft -
+    // ohne diese Zeile hinge jeder Fokus an einer Wurzel, die es nicht mehr gibt. Der
+    // GERAETEBESTAND bleibt bewusst stehen: wer im Hauptmenue sein Pad in der Hand hatte, hat es
+    // in der Kartenauswahl immer noch.
+    padInput_->ClearFocus();
+    if(curDesktop)
+        padInput_->OnRootDestroyed(curDesktop.get());
+
     // Do the switch
     curDesktop = std::move(nextdesktop);
+    // The living menu background lives only behind the new menus (drawn by title and home, paused elsewhere)
+    if(!curDesktop->KeepsLivingBackground())
+        frontend::MenuShell::StopRunning();
     curDesktop->setActive(true);
 
     for(auto& nextWnd : nextWnds)
@@ -562,7 +789,7 @@ void WindowManager::setActiveWindow(Window& wnd)
 
 void WindowManager::takeScreenshot() const
 {
-    const auto windowSize = VIDEODRIVER.getWindowSize();
+    const auto windowSize = VIDEODRIVER.GetPhysicalWindowSize();
     libsiedler2::PixelBufferBGRA buffer(windowSize.width, windowSize.height);
     glReadPixels(0, 0, windowSize.width, windowSize.height, GL_BGRA, GL_UNSIGNED_BYTE, buffer.getPixelPtr());
     flipVertical(buffer);

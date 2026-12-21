@@ -282,12 +282,10 @@ void iwMusicPlayer::msgButtonClick(const unsigned ctrl_id)
         break;
         case ID_btAddTrack:
             WINDOWMANAGER.toggleWindow(std::make_unique<InputWindow>(*this, ID_wndAddTrack, _("Add track")));
-            changed = true;
             break;
         case ID_btAddTrackDir:
             WINDOWMANAGER.toggleWindow(
               std::make_unique<InputWindow>(*this, ID_wndAddTrackDir, _("Add directory of tracks")));
-            changed = true;
             break;
         case ID_btRemoveTrack:
         {
@@ -305,7 +303,10 @@ void iwMusicPlayer::msgButtonClick(const unsigned ctrl_id)
             const auto& selection = getCtrl<ctrlList>(ID_lstSongs)->getSelection();
 
             if(selection && *selection > 0u)
+            {
                 getCtrl<ctrlList>(ID_lstSongs)->swap(*selection - 1u, *selection);
+                changed = true;
+            }
         }
         break;
         case ID_btDown:
@@ -313,7 +314,10 @@ void iwMusicPlayer::msgButtonClick(const unsigned ctrl_id)
             const auto& selection = getCtrl<ctrlList>(ID_lstSongs)->getSelection();
 
             if(selection && *selection < getCtrl<ctrlList>(ID_lstSongs)->getNumLines() - 1u)
+            {
                 getCtrl<ctrlList>(ID_lstSongs)->swap(*selection + 1u, *selection);
+                changed = true;
+            }
         }
         break;
         case ID_btDecRepeat:

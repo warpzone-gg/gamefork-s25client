@@ -5,16 +5,21 @@
 #include "LuaInterfaceGame.h"
 #include "EventManager.h"
 #include "Game.h"
+#include "Settings.h"
 #include "WindowManager.h"
 #include "ai/AIInterface.h"
 #include "ai/AIPlayer.h"
+#include "drivers/VideoDriverWrapper.h"
 #include "ingameWindows/iwMissionStatement.h"
 #include "lua/LuaHelpers.h"
 #include "lua/LuaPlayer.h"
 #include "lua/LuaWorld.h"
+#include "network/GameClient.h"
 #include "postSystem/PostMsg.h"
+#include "warpzone/Achievements.h"
 #include "world/GameWorld.h"
 #include "gameTypes/Resource.h"
+#include "s25util/Log.h"
 #include "s25util/Serializer.h"
 #include "s25util/strAlgos.h"
 
@@ -205,23 +210,26 @@ KAGUYA_MEMBER_FUNCTION_OVERLOADS(SetMissionGoalWrapper, LuaInterfaceGame, setMis
 
 void LuaInterfaceGame::registerClasses(kaguya::State& state)
 {
-    state["RTTRGame"].setClass(kaguya::UserdataMetatable<LuaInterfaceGame, LuaInterfaceGameBase>()
-                                 .addFunction("ClearResources", &LuaInterfaceGame::clearResources)
-                                 .addFunction("GetGF", &LuaInterfaceGame::getGF)
-                                 .addFunction("FormatNumGFs", &LuaInterfaceGame::formatNumGFs)
-                                 .addFunction("GetGameFrame", &LuaInterfaceGame::getGF)
-                                 .addFunction("GetNumPlayers", &LuaInterfaceGame::getNumPlayers)
-                                 .addFunction("Chat", &LuaInterfaceGame::chat)
-                                 .addOverloadedFunctions("MissionStatement", &LuaInterfaceGame::missionStatement,
-                                                         &LuaInterfaceGame::missionStatement2,
-                                                         &LuaInterfaceGame::missionStatement3)
-                                 .addFunction("SetMissionGoal", SetMissionGoalWrapper())
-                                 .addFunction("PostMessage", &LuaInterfaceGame::postMessageLua)
-                                 .addFunction("PostMessageWithLocation", &LuaInterfaceGame::postMessageWithLocation)
-                                 .addFunction("GetPlayer", &LuaInterfaceGame::getPlayer)
-                                 .addFunction("GetWorld", &LuaInterfaceGame::getWorld)
-                                 // Old name
-                                 .addFunction("GetPlayerCount", &LuaInterfaceGame::getNumPlayers));
+    state["RTTRGame"].setClass(
+      kaguya::UserdataMetatable<LuaInterfaceGame, LuaInterfaceGameBase>()
+        .addFunction("ClearResources", &LuaInterfaceGame::clearResources)
+        .addFunction("GetGF", &LuaInterfaceGame::getGF)
+        .addFunction("FormatNumGFs", &LuaInterfaceGame::formatNumGFs)
+        .addFunction("GetGameFrame", &LuaInterfaceGame::getGF)
+        .addFunction("GetNumPlayers", &LuaInterfaceGame::getNumPlayers)
+        .addFunction("Chat", &LuaInterfaceGame::chat)
+        .addOverloadedFunctions("MissionStatement", &LuaInterfaceGame::missionStatement,
+                                &LuaInterfaceGame::missionStatement2, &LuaInterfaceGame::missionStatement3)
+        .addFunction("SetMissionGoal", SetMissionGoalWrapper())
+        .addFunction("PostMessage", &LuaInterfaceGame::postMessageLua)
+        .addFunction("PostMessageWithLocation", &LuaInterfaceGame::postMessageWithLocation)
+        .addFunction("EnableCampaignChapter", &LuaInterfaceGame::EnableCampaignChapter)
+        .addFunction("SetCampaignChapterCompleted", &LuaInterfaceGame::SetCampaignChapterCompleted)
+        .addFunction("SetCampaignCompleted", &LuaInterfaceGame::SetCampaignCompleted)
+        .addFunction("GetPlayer", &LuaInterfaceGame::getPlayer)
+        .addFunction("GetWorld", &LuaInterfaceGame::getWorld)
+        // Old name
+        .addFunction("GetPlayerCount", &LuaInterfaceGame::getNumPlayers));
     state["RTTR_Serializer"].setClass(kaguya::UserdataMetatable<Serializer>()
                                         .addFunction("PushInt", &Serializer::pushSignedInt)
                                         .addFunction("PopInt", &Serializer::popSignedInt)
@@ -304,6 +312,12 @@ void LuaInterfaceGame::missionStatement3(int playerIdx, const std::string& title
 {
     if(playerIdx >= 0 && localGameState.getPlayerId() != unsigned(playerIdx))
         return;
+    // s25coop: headless (test harnesses, no video driver) there are no window graphics; a window would crash
+    if(!VIDEODRIVER.isLoaded())
+    {
+        LOG.write("Mission statement: %1%\n") % title;
+        return;
+    }
 
     WINDOWMANAGER.show(std::make_unique<iwMissionStatement>(_(title), msg, gw.isSinglePlayer() && pause,
                                                             iwMissionStatement::HelpImage(imgIdx)));
@@ -328,6 +342,31 @@ void LuaInterfaceGame::postMessageWithLocation(int playerIdx, const std::string&
     gw.getPostMgr().sendMsg(static_cast<unsigned>(playerIdx),
                             std::make_unique<PostMsg>(gw.getEvMgr().getCurrentGF(), msg, PostCategory::General,
                                                       gw.makeMapPoint(Position(x, y))));
+}
+
+void LuaInterfaceGame::EnableCampaignChapter(const CampaignID& campaignUid, ChapterID chapter)
+{
+    SETTINGS.campaigns.enableChapter(campaignUid, chapter);
+}
+
+void LuaInterfaceGame::SetCampaignChapterCompleted(const CampaignID& campaignUid, ChapterID chapter)
+{
+    SETTINGS.campaigns.setChapterCompleted(campaignUid, chapter);
+    warpzone::achievements::OnChapterCompleted();
+    // A campaign mission is won by the script: the human players (the campaign tribe and its co-players) won
+    unsigned humans = 0;
+    for(unsigned i = 0; i < gw.getNumPlayers(); ++i)
+    {
+        if(gw.getPlayer(i).isHuman())
+            humans |= 1u << i;
+    }
+    gw.NoteWinners(humans);
+}
+
+void LuaInterfaceGame::SetCampaignCompleted(const CampaignID& campaignUid)
+{
+    SETTINGS.campaigns.setCampaignCompleted(campaignUid);
+    warpzone::achievements::OnCampaignCompleted(campaignUid);
 }
 
 LuaPlayer LuaInterfaceGame::getPlayer(int playerIdx)
@@ -378,6 +417,13 @@ void LuaInterfaceGame::eventStart(bool isFirstStart)
     kaguya::LuaRef onStart = lua["onStart"];
     if(onStart.type() == LUA_TFUNCTION)
         onStart.call<void>(isFirstStart);
+}
+
+void LuaInterfaceGame::EventHumanWinner()
+{
+    kaguya::LuaRef onHumanWinner = lua["onHumanWinner"];
+    if(onHumanWinner.type() == LUA_TFUNCTION)
+        onHumanWinner.call<void>();
 }
 
 void LuaInterfaceGame::eventGameFrame(unsigned nr)

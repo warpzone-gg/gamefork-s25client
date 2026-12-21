@@ -3,9 +3,11 @@
 // SPDX-License-Identifier: GPL-2.0-or-later
 
 #include "GameServer.h"
+#include "world/CoopSlots.h"
 #include "Debug.h"
 #include "GameMessage.h"
 #include "GameMessage_GameCommand.h"
+#include "GameServerCoop.h"
 #include "GameServerPlayer.h"
 #include "GlobalGameSettings.h"
 #include "JoinPlayerInfo.h"
@@ -21,6 +23,7 @@
 #include "network/CreateServerInfo.h"
 #include "network/GameMessages.h"
 #include "random/randomIO.h"
+#include "warpzone/WarpzoneBridge.h"
 #include "gameTypes/LanGameInfo.h"
 #include "gameTypes/TeamTypes.h"
 #include "gameData/GameConsts.h"
@@ -123,6 +126,9 @@ bool GameServer::start(const CreateServerInfo& csi, const MapDescription& map, c
     mapinfo.type = map.map_type;
     mapinfo.filepath = map.map_path;
 
+    // ROADMAP 13g: a mission script may add slots past the header (world/CoopSlots.h)
+    const bfs::path slotScript = map.lua_path.value_or(bfs::path(mapinfo.filepath).replace_extension("lua"));
+
     // Maps, Random-Maps, Savegames - Header laden und relevante Informationen rausschreiben (Map-Titel, Spieleranzahl)
     switch(mapinfo.type)
     {
@@ -140,7 +146,7 @@ bool GameServer::start(const CreateServerInfo& csi, const MapDescription& map, c
             const libsiedler2::ArchivItem_Map_Header& header =
               checkedCast<const libsiedler2::ArchivItem_Map*>(map.get(0))->getHeader();
 
-            playerInfos.resize(header.getNumPlayers());
+            playerInfos.resize(coop::NumPlayersWithExtras(header.getNumPlayers(), slotScript));
             mapinfo.title = s25util::ansiToUTF8(header.getName());
             ggs_.loadSettings();
             currentGF = 0;
@@ -292,6 +298,7 @@ void GameServer::run()
 
     // post zustellen
     fillPlayerQueues();
+    ReceiveCoopMemberMsgs();
 
     // Execute messages
     for(GameServerPlayer& player : networkPlayers)
@@ -301,6 +308,7 @@ void GameServer::run()
             continue;
         player.executeMsgs(*this);
     }
+    BroadcastCoopMembers();
     // Send afterwards as most messages are relayed which should be done as fast as possible
     for(GameServerPlayer& player : networkPlayers)
     {
@@ -309,6 +317,7 @@ void GameServer::run()
             continue;
         player.sendMsgs(10);
     }
+    SendCoopMemberMsgs();
     helpers::eraseIf(networkPlayers, [](const auto& player) { return !player.socket.isValid(); });
 
     lanAnnouncer.run();
@@ -397,6 +406,13 @@ void GameServer::stop()
     // player verabschieden
     playerInfos.clear();
     networkPlayers.clear();
+    coopMembers_.clear();
+    coopViewRelayed_.clear();
+    coopMemberCmds_.clear();
+    coopLeaderChecksums_.clear();
+    coopTakeOverSkip_.clear();
+    allowCoopMembers_ = false;
+    coopMembersChanged_ = false;
 
     // aufräumen
     framesinfo.clear();
@@ -527,6 +543,8 @@ bool GameServer::assignPlayersOfRandomTeams(std::vector<JoinPlayerInfo>& playerI
 bool GameServer::startGame()
 {
     lanAnnouncer.stop();
+    // A Warpzone room of this game takes no new guests once it runs.
+    warpzone::Bridge::get().SetClosed(true);
 
     // Finalize the team selection for unassigned players.
     if(assignPlayersOfRandomTeams(playerInfos))
@@ -606,6 +624,11 @@ void GameServer::sendToAll(const GameMessage& msg)
         if(player.isActive())
             player.sendMsgAsync(msg.clone());
     }
+    for(auto& member : coopMembers_)
+    {
+        if(member->connection.isActive())
+            member->connection.sendMsgAsync(msg.clone());
+    }
 }
 
 void GameServer::kickPlayer(uint8_t playerId, KickReason cause, uint32_t param)
@@ -614,8 +637,15 @@ void GameServer::kickPlayer(uint8_t playerId, KickReason cause, uint32_t param)
         return;
     JoinPlayerInfo& playerInfo = playerInfos[playerId];
     GameServerPlayer* player = getNetworkPlayer(playerId);
+    // s25coop: a player that left (not one removed for a fault) leaves its tribe to its co-players: the first one plays
+    // on as that player. The host cannot leave like that, the server runs in its process.
+    if(player && playerInfo.ps == PlayerState::Occupied && !playerInfo.isHost
+       && (cause == KickReason::ConnectionLost || cause == KickReason::PingTimeout) && HandOverToCoopMember(*player))
+        return;
     if(player)
         player->closeConnection();
+    // Otherwise the group goes with its leader
+    KickCoopMembersOf(playerId);
     // Non-existing or connecting player
     if(!playerInfo.isUsed())
         return;
@@ -844,12 +874,19 @@ void GameServer::waitForClients()
             }
         }
 
+        // No free slot: the connection may still join an existing player as a member, else it is closed there
+        const bool isMember = newPlayerId == GameMessageWithPlayer::NO_PLAYER_ID && AcceptCoopMember(socket);
+
         GameMessage_Player_Id msg(newPlayerId);
         MessageHandler::send(socket, msg);
 
         // war kein platz mehr frei, wenn ja dann verbindung trennen?
-        if(newPlayerId == 0xFFFFFFFF)
+        if(newPlayerId == GameMessageWithPlayer::NO_PLAYER_ID && !isMember)
+        {
+            // A client that wanted to be a co-player learns why (any other has stopped at the missing id already)
+            MessageHandler::send(socket, GameMessage_Coop_JoinMember(GameMessageWithPlayer::NO_PLAYER_ID));
             socket.close();
+        }
     }
 }
 
@@ -1106,6 +1143,24 @@ bool GameServer::onGameMessage(const GameMessage_Player_Team& msg)
     return true;
 }
 
+bool GameServer::onGameMessage(const GameMessage_Player_StartWares& msg)
+{
+    if(state != ServerState::Config)
+    {
+        kickPlayer(msg.senderPlayerID, KickReason::InvalidMsg, __LINE__);
+        return true;
+    }
+    int playerID = getTargetPlayer(msg);
+    if(playerID < 0)
+        return true;
+
+    playerInfos[playerID].startWares = msg.startWares;
+
+    sendToAll(GameMessage_Player_StartWares(playerID, msg.startWares));
+    playerDataChanged(playerID);
+    return true;
+}
+
 bool GameServer::onGameMessage(const GameMessage_Player_Color& msg)
 {
     if(state != ServerState::Config)
@@ -1153,19 +1208,24 @@ bool GameServer::onGameMessage(const GameMessage_MapRequest& msg)
         return true;
     }
     GameServerPlayer* player = getNetworkPlayer(msg.senderPlayerID);
-    if(!player)
-        return true;
-
-    if(msg.requestInfo)
-    {
-        player->sendMsgAsync(new GameMessage_Map_Info(mapinfo.filepath.filename().string(), mapinfo.type,
-                                                      mapinfo.mapData.uncompressedLength, mapinfo.mapData.data.size(),
-                                                      mapinfo.luaData.uncompressedLength, mapinfo.luaData.data.size()));
-    } else if(player->isMapSending())
+    if(player && !SendMap(*player, msg.requestInfo))
     {
         // Don't send again
         kickPlayer(msg.senderPlayerID, KickReason::InvalidMsg, __LINE__);
-    } else
+    }
+    return true;
+}
+
+bool GameServer::SendMap(GameServerPlayer& player, bool requestInfo)
+{
+    if(requestInfo)
+    {
+        player.sendMsgAsync(new GameMessage_Map_Info(mapinfo.filepath.filename().string(), mapinfo.type,
+                                                     mapinfo.mapData.uncompressedLength, mapinfo.mapData.data.size(),
+                                                     mapinfo.luaData.uncompressedLength, mapinfo.luaData.data.size()));
+    } else if(player.isMapSending())
+        return false;
+    else
     {
         // Send map data
         unsigned curPos = 0;
@@ -1174,7 +1234,7 @@ bool GameServer::onGameMessage(const GameMessage_MapRequest& msg)
         {
             unsigned chunkSize = std::min(MAP_PART_SIZE, remainingSize);
 
-            player->sendMsgAsync(new GameMessage_Map_Data(true, curPos, &mapinfo.mapData.data[curPos], chunkSize));
+            player.sendMsgAsync(new GameMessage_Map_Data(true, curPos, &mapinfo.mapData.data[curPos], chunkSize));
             curPos += chunkSize;
             remainingSize -= chunkSize;
         }
@@ -1188,13 +1248,13 @@ bool GameServer::onGameMessage(const GameMessage_MapRequest& msg)
         {
             unsigned chunkSize = std::min(MAP_PART_SIZE, remainingSize);
 
-            player->sendMsgAsync(new GameMessage_Map_Data(false, curPos, &mapinfo.luaData.data[curPos], chunkSize));
+            player.sendMsgAsync(new GameMessage_Map_Data(false, curPos, &mapinfo.luaData.data[curPos], chunkSize));
             curPos += chunkSize;
             remainingSize -= chunkSize;
         }
         // estimate time. max 60 chunks/s (currently limited by framerate), assume 50 (~25kb/s)
         auto numChunks = (mapinfo.mapData.data.size() + mapinfo.luaData.data.size()) / MAP_PART_SIZE;
-        player->setMapSending(std::chrono::seconds(numChunks / 50 + 1));
+        player.setMapSending(std::chrono::seconds(numChunks / 50 + 1));
     }
     return true;
 }
@@ -1248,6 +1308,8 @@ bool GameServer::onGameMessage(const GameMessage_Map_Checksum& msg)
             player->sendMsgAsync(new GameMessage_Player_List(playerInfos));
             player->sendMsgAsync(new GameMessage_GGSChange(ggs_));
             player->setActive();
+            // It has to learn who plays together with whom (s25coop)
+            coopMembersChanged_ = true;
         }
         announceStatusChange();
     }
@@ -1276,12 +1338,49 @@ bool GameServer::onGameMessage(const GameMessage_GameCommand& msg)
         return true;
     }
 
-    if(!nwfInfo.addPlayerCmds(targetPlayerId, msg.cmds))
+    if(targetPlayerId == msg.senderPlayerID)
+    {
+        const auto itSkip = coopTakeOverSkip_.find(static_cast<uint8_t>(targetPlayerId));
+        if(itSkip != coopTakeOverSkip_.end())
+        {
+            // s25coop: sent while it was a member, for an NWF its old leader had covered: only its orders count, and
+            // its checksum must still match the old leader's, as a member's would
+            const auto leader = static_cast<uint8_t>(targetPlayerId);
+            const unsigned idx = itSkip->second.nextIdx++;
+            if(itSkip->second.nextIdx >= itSkip->second.endIdx)
+                coopTakeOverSkip_.erase(itSkip);
+            const CoopLeaderChecksums& leaderChecksums = coopLeaderChecksums_[leader];
+            if(idx >= leaderChecksums.firstIdx && idx - leaderChecksums.firstIdx < leaderChecksums.checksums.size()
+               && leaderChecksums.checksums[idx - leaderChecksums.firstIdx] != msg.cmds.checksum)
+            {
+                LOG.write("SERVER: Player %1% (taken over) out of sync at its NWF %2%\n") % unsigned(leader) % idx;
+                kickPlayer(leader, KickReason::Async, __LINE__);
+                return true;
+            }
+            if(state == ServerState::Game && !msg.cmds.gcs.empty())
+            {
+                auto& pending = coopMemberCmds_[leader];
+                if(pending.size() + msg.cmds.gcs.size() <= maxCoopMemberCmds)
+                    pending.insert(pending.end(), msg.cmds.gcs.begin(), msg.cmds.gcs.end());
+                else
+                    LOG.write("SERVER: Orders of player %1% dropped: too many\n") % unsigned(leader);
+            }
+            return true;
+        }
+    }
+    // The canonical command set of this NWF: the player's own commands, then those of its members (s25coop)
+    PlayerGameCommands cmds = msg.cmds;
+    AppendCoopMemberCmds(targetPlayerId, cmds);
+    if(!nwfInfo.addPlayerCmds(targetPlayerId, cmds))
         return true; // Ignore
+    coopMemberCmds_.erase(targetPlayerId);
+    // A player's own command set (not one of the AIs the host sends for): what its members' checksums must match
+    if(targetPlayerId == msg.senderPlayerID)
+        AddCoopLeaderChecksum(targetPlayerId, cmds.checksum);
     GameServerPlayer* player = getNetworkPlayer(targetPlayerId);
     if(player)
         player->setNotLagging();
-    sendToAll(GameMessage_GameCommand(targetPlayerId, msg.cmds.checksum, msg.cmds.gcs));
+    sendToAll(GameMessage_GameCommand(targetPlayerId, cmds.checksum, cmds.gcs));
 
     return true;
 }
@@ -1707,6 +1806,7 @@ void GameServer::swapPlayer(const uint8_t player1, const uint8_t player2)
         newPlayer->playerId = player1;
     if(oldPlayer)
         oldPlayer->playerId = player2;
+    SwapCoopMembers(player1, player2);
     sendToAll(GameMessage_Player_Swap(player1, player2));
     const auto pSwap = std::make_pair(player1, player2);
     for(GameServerPlayer& player : networkPlayers)

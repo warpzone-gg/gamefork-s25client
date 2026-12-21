@@ -53,6 +53,7 @@ public:
     std::string getSignature() const override;
     uint8_t getLatestMinorVersion() const override;
     uint8_t getLatestMajorVersion() const override;
+    int GetPlayerInfoVersion() const override;
 
     /// Opens the replay for recording
     bool startRecording(const boost::filesystem::path& filepath, const MapInfo& mapInfo, unsigned randomSeed);

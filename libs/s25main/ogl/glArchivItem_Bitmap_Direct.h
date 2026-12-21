@@ -31,6 +31,10 @@ public:
     /// schreibt die Bilddaten in eine Datei.
     int write(std::ostream& /*file*/, const libsiedler2::ArchivItem_Palette* /*palette*/) const override { return 254; }
 
+protected:
+    /// Updated pixel by pixel (minimap), so always at the original size
+    bool useHdScale() const override { return false; }
+
 private:
     bool isUpdating_;
     Rect areaToUpdate_;

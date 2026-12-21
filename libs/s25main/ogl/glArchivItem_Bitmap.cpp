@@ -5,6 +5,7 @@
 #include "glArchivItem_Bitmap.h"
 #include "Point.h"
 #include "drivers/VideoDriverWrapper.h"
+#include "ogl/hdUpscale.h"
 #include "libsiedler2/PixelBufferBGRA.h"
 #include <glad/glad.h>
 
@@ -100,6 +101,17 @@ void glArchivItem_Bitmap::fillTexture()
     const Extent texSize = getTexSize();
     libsiedler2::PixelBufferBGRA buffer(texSize.x, texSize.y);
     print(buffer);
+    if(useHdScale() && hd::fitsTexture(texSize * 2u))
+    {
+        // s25coop HD: same texture coordinates, twice the pixels
+        // Only the picture: the padding up to the texture size must not count as its neighbour
+        libsiedler2::PixelBufferBGRA hdBuffer(texSize.x * 2, texSize.y * 2);
+        hd::scale2x(buffer, Position(0, 0), getSize(), hdBuffer, Position(0, 0));
+        hd::bleedTransparent(hdBuffer, Position(0, 0), getSize() * 2u);
+        glTexImage2D(GL_TEXTURE_2D, 0, iformat, hdBuffer.getWidth(), hdBuffer.getHeight(), 0, dformat,
+                     GL_UNSIGNED_BYTE, hdBuffer.getPixelPtr());
+        return;
+    }
     glTexImage2D(GL_TEXTURE_2D, 0, iformat, texSize.x, texSize.y, 0, dformat, GL_UNSIGNED_BYTE, buffer.getPixelPtr());
 }
 

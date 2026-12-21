@@ -5,11 +5,14 @@
 #include "iwSkipGFs.h"
 #include "Loader.h"
 #include "controls/ctrlEdit.h"
+#include "desktops/dskWzReplayStart.h"
+#include "frontend/ReplayResume.h"
 #include "helpers/Range.h"
 #include "network/GameClient.h"
 #include "gameData/const_gui_ids.h"
 #include "s25util/StringConversion.h"
 #include "s25util/colors.h"
+#include <algorithm>
 
 namespace {
 enum
@@ -20,7 +23,9 @@ enum
     ID_lblByGf,
     ID_edtByGf,
     ID_btByGf,
-    ID_btJumpPresetStart, // Must be last, one per jump preset
+    ID_btPlayOn,                                   // Resume from a replay (ROADMAP 13c)
+    ID_btJumpBackStart,                            // One per jump preset, backwards (Warpzone replays)
+    ID_btJumpPresetStart = ID_btJumpBackStart + 4, // Must be last, one per jump preset
 };
 constexpr std::array jumpPresets = {
   100,
@@ -28,11 +33,13 @@ constexpr std::array jumpPresets = {
   5000,
   10000,
 };
+static_assert(jumpPresets.size() == 4, "ID_btJumpPresetStart leaves room for 4 backward presets");
 } // namespace
 
 iwSkipGFs::iwSkipGFs(GameWorldView& gwv)
-    : IngameWindow(CGI_SKIPGFS, IngameWindow::posLastOrCenter, Extent(300, 120), _("Skip GameFrames"),
-                   LOADER.getImageN("resource", 41)),
+    : IngameWindow(CGI_SKIPGFS, IngameWindow::posLastOrCenter,
+                   Extent(300, (GAMECLIENT.IsWzReplay() ? 145 : 120) + (frontend::CanPlayOnFromReplay() ? 25 : 0)),
+                   _("Skip GameFrames"), LOADER.getImageN("resource", 41)),
       gwv(gwv)
 {
     constexpr auto lblWidth = 135;
@@ -68,6 +75,28 @@ iwSkipGFs::iwSkipGFs(GameWorldView& gwv)
                       NormalFont);
         curPos.x += btSize.x + spacing;
     }
+    // s25coop (ROADMAP B11b): a Warpzone replay can also go back (it starts over and runs forward)
+    if(GAMECLIENT.IsWzReplay())
+    {
+        curPos.x = contentOffset.x + spacing;
+        curPos.y += edtSize.y + 5;
+        for(unsigned idx = 0; idx < jumpPresets.size(); ++idx)
+        {
+            const auto i = jumpPresets[idx];
+            addTextButton(ID_btJumpBackStart + idx, curPos, btSize, TextureColor::Red1, "-" + std::to_string(i),
+                          NormalFont);
+            curPos.x += btSize.x + spacing;
+        }
+    }
+    if(frontend::CanPlayOnFromReplay())
+    {
+        curPos.x = contentOffset.x + spacing;
+        curPos.y += edtSize.y + 5;
+        addTextButton(ID_btPlayOn, curPos, Extent(availWidth, edtSize.y), TextureColor::Green1, _("Play on from here"),
+                      NormalFont,
+                      _("Leaves the replay and starts a new game from this moment: the recorded tribes, new players "
+                        "and computer players take the seats, here or online."));
+    }
 }
 
 void iwSkipGFs::skipGFs(const unsigned edtCtrlId)
@@ -75,18 +104,30 @@ void iwSkipGFs::skipGFs(const unsigned edtCtrlId)
     int targetGF = s25util::fromStringClassicDef(getCtrl<ctrlEdit>(edtCtrlId)->getText(), 0);
     if(edtCtrlId == ID_edtByGf)
         targetGF += GAMECLIENT.getGFNumber();
-    GAMECLIENT.skipGF(targetGF, gwv);
+    JumpTo(std::max(targetGF, 0));
+}
+
+void iwSkipGFs::JumpTo(const unsigned targetGF)
+{
+    // Back in a Warpzone replay: play it again from the start up to there
+    if(targetGF < GAMECLIENT.getGFNumber() && GAMECLIENT.IsWzReplay())
+        dskWzReplayStart::Restart(targetGF);
+    else
+        GAMECLIENT.skipGF(targetGF, gwv);
 }
 
 void iwSkipGFs::msgButtonClick(const unsigned ctrlId)
 {
-    if(ctrlId < ID_btJumpPresetStart)
+    if(ctrlId == ID_btByGf || ctrlId == ID_btToGf)
         skipGFs((ctrlId == ID_btByGf) ? ID_edtByGf : ID_edtToGf);
-    else
+    else if(ctrlId == ID_btPlayOn)
+        frontend::PlayOnFromReplay(); // leaves the game: nothing of this window is touched afterwards
+    else if(ctrlId < ID_btJumpPresetStart)
     {
-        const unsigned targetGF = GAMECLIENT.getGFNumber() + ctrlId - ID_btJumpPresetStart;
-        GAMECLIENT.skipGF(targetGF, gwv);
-    }
+        const unsigned back = jumpPresets.at(ctrlId - ID_btJumpBackStart);
+        JumpTo(GAMECLIENT.getGFNumber() > back ? GAMECLIENT.getGFNumber() - back : 0u);
+    } else
+        JumpTo(GAMECLIENT.getGFNumber() + ctrlId - ID_btJumpPresetStart);
 }
 
 void iwSkipGFs::msgEditEnter(const unsigned ctrlId)

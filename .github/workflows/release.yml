@@ -210,9 +210,7 @@ jobs:
           [ -n "$WARPZONE_PUBLISH_TOKEN" ] || { echo "::error::secret WARPZONE_PUBLISH_TOKEN is not set"; exit 1; }
           # wz from the same Warpzone platform release as libwarpzone
           . tools/coop/libwarpzone.sh
-          curl -fsSL "https://github.com/$LIBWARPZONE_REPO/releases/download/v$LIBWARPZONE_VERSION/wz-$LIBWARPZONE_VERSION-x86_64-linux.tar.gz" \
-            | tar -xz -C "$RUNNER_TEMP"
-          WZ=$(find "$RUNNER_TEMP" -type f -name wz -perm -u+x | head -n1)
-          [ -n "$WZ" ] || { echo "no wz in the platform release"; exit 1; }
+          WZ="$RUNNER_TEMP/wz"
+          curl -fsSL "https://github.com/$LIBWARPZONE_REPO/releases/download/v$LIBWARPZONE_VERSION/wz-$LIBWARPZONE_VERSION-x86_64-unknown-linux-musl" -o "$WZ"
+          chmod +x "$WZ"
           WZ="$WZ" tools/coop/publish-warpzone.sh "${{ needs.version.outputs.version }}"
-          curl -fsS "$WARPZONE_SERVER/api/v1/games/s25coop/releases/${{ needs.version.outputs.version }}" > /dev/null

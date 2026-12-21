@@ -38,6 +38,7 @@ jobs:
           - { os: windows-2022, generator: Visual Studio 17 2022, type: Debug,   platform: x64}
           - { os: windows-2022, generator: Visual Studio 17 2022, type: Release, platform: Win32}
           - { os: windows-2022, generator: Visual Studio 17 2022, type: Release, platform: x64}
+    if: github.repository == 'Return-To-The-Roots/s25client' # the full matrix runs upstream; this fork: ci.yml
     runs-on: ${{matrix.os}}
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -116,6 +117,7 @@ jobs:
           - { compiler: clang-18, os: ubuntu-24.04, type: Debug, externalSanitizer: true }
           - { compiler: clang-21, os: ubuntu-26.04, type: Debug, init_llvm: true}
 
+    if: github.repository == 'Return-To-The-Roots/s25client' # the full matrix runs upstream; this fork: ci.yml
     runs-on: ${{matrix.os}}
 
     steps:

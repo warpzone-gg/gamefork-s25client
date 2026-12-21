@@ -24,6 +24,7 @@ concurrency:
 
 jobs:
   StyleAndFormatting:
+    if: github.repository == 'Return-To-The-Roots/s25client' # the full matrix runs upstream; this fork: ci.yml
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2
@@ -55,6 +56,7 @@ jobs:
       CC: clang-18
       CXX: clang++-18
       ADDITIONAL_CMAKE_FLAGS: ""
+    if: github.repository == 'Return-To-The-Roots/s25client' # the full matrix runs upstream; this fork: ci.yml
     runs-on: ubuntu-24.04
     steps:
       - uses: actions/checkout@de0fac2e4500dabe0009e67214ff5f5447ce83dd # v6.0.2

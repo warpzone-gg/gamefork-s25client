@@ -29,14 +29,7 @@ sed -n "/^## $(printf '%s' "$VERSION" | sed 's/\./\\./g')\$/,/^## /{/^## /d;p}" 
 grep -q '[^[:space:]]' "$NOTES" || { echo "CHANGELOG.md has no section '## $VERSION'" >&2; exit 1; }
 cat "$NOTES"
 
-# [[data]] copy needs server 0.3.28 (wz publish refuses the key before that): leave it out for an older server.
 DESC=packaging/warpzone/s25coop.toml
-SERVER_VERSION=$(curl -fsS "$WARPZONE_SERVER/api/v1/info" | python3 -I -c 'import json, sys; print(json.load(sys.stdin)["version"])')
-if [ "$(printf '%s\n' 0.3.28 "$SERVER_VERSION" | sort -V | head -n1)" != 0.3.28 ]; then
-    echo "server $SERVER_VERSION is older than 0.3.28: publishing without [[data]] copy" >&2
-    DESC="build/dist/s25coop-$VERSION.toml"
-    grep -v '^copy = ' packaging/warpzone/s25coop.toml > "$DESC"
-fi
 "$WZ" publish s25coop "$VERSION" --prerelease --name "The Settlers II: Coop $VERSION" --notes "$NOTES" \
     --descriptor "$DESC" "${ASSETS[@]}"
 if curl -fsS "$WARPZONE_SERVER/api/v1/games/s25coop/releases/$VERSION" >/dev/null; then echo "published s25coop $VERSION"

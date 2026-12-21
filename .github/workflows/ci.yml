@@ -1,0 +1,52 @@
+# Copyright (C) 2026 s25coop contributors
+# SPDX-License-Identifier: GPL-2.0-or-later
+#
+# CI of this fork: builds and runs the tests with the toolchain the Linux release is built with (Debian 12).
+# Upstream's full compiler matrix (unit-tests.yml, static-analysis.yml) runs only in the upstream repository.
+
+name: CI
+
+on:
+  push:
+    branches: [master]
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    runs-on: ubuntu-latest
+    container: debian:12
+    steps:
+      - name: Packages
+        run: |
+          apt-get update -q
+          apt-get install -y -q --no-install-recommends build-essential cmake ninja-build ccache git ca-certificates \
+            curl python3 patch xz-utils file gettext libboost-all-dev libsdl2-dev libsdl2-mixer-dev \
+            libcurl4-openssl-dev libbz2-dev libminiupnpc-dev liblua5.2-dev libicu-dev
+      - uses: actions/checkout@v4
+        with:
+          submodules: true
+      - uses: actions/cache@v4
+        with:
+          path: .state/ccache
+          key: ccache-ci-${{ github.sha }}
+          restore-keys: ccache-ci-
+      - name: Build
+        env:
+          CCACHE_DIR: ${{ github.workspace }}/.state/ccache
+        run: |
+          tools/coop/fan-campaigns.sh
+          cmake -S . -B build/ci -G Ninja -DCMAKE_BUILD_TYPE=Debug -DBUILD_TESTING=ON \
+            -DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache
+          cmake --build build/ci --parallel 4
+      - name: Test
+        run: |
+          mkdir -p build/ci/tmp
+          TMPDIR=$PWD/build/ci/tmp ctest --test-dir build/ci --output-on-failure --parallel 4

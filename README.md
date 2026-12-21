@@ -61,7 +61,7 @@ Without the launcher, take the package for your system from the
 |---|---|---|
 | Linux x86_64, Steam Deck | `s25coop-<version>-linux-x86_64.tar.gz` | `s25coop/s25coop.sh` (or `s25coop/install.sh` to add a menu entry and Steam shortcut) |
 | Windows 10/11 x64 | `s25coop-<version>-windows-x86_64.zip` | `s25coop\s25coop.exe` |
-| macOS 15 or newer (Apple Silicon and Intel) | `s25coop-<version>-macos-universal.tar.gz` | `s25coop/s25coop.sh` |
+| macOS 14 (Apple Silicon) or 15 (Intel) or newer | `s25coop-<version>-macos-universal.tar.gz` | `s25coop/s25coop.sh` |
 | Linux handhelds with [PortMaster](https://portmaster.games) | `s25coop-<version>-portmaster.zip` | unpack into PortMaster's `ports` folder |
 
 **macOS:** the app is signed ad hoc, not notarised (there is no Apple developer account behind it). If macOS

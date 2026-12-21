@@ -46,6 +46,7 @@ jobs:
   linux:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     # Debian 12 (glibc 2.36): runs on SteamOS and current desktop distributions
     container: debian:12
     steps:
@@ -74,6 +75,7 @@ jobs:
   windows:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     container: debian:12
     steps:
       - name: Packages
@@ -107,6 +109,7 @@ jobs:
   portmaster:
     needs: version
     runs-on: ubuntu-latest
+    timeout-minutes: 120
     container: debian:12
     steps:
       - name: Packages
@@ -138,10 +141,16 @@ jobs:
           - { os: macos-15, arch: arm64 }
           - { os: macos-15-intel, arch: x86_64 }
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 120
+    env:
+      HOMEBREW_NO_AUTO_UPDATE: 1
+      HOMEBREW_NO_INSTALL_UPGRADE: 1
+      HOMEBREW_NO_INSTALLED_DEPENDENTS_CHECK: 1
+      HOMEBREW_NO_INSTALL_CLEANUP: 1
     steps:
       - name: Packages
         run: |
-          brew install cmake ninja boost sdl2 sdl2_mixer gettext miniupnpc
+          brew install ninja boost sdl2 sdl2_mixer gettext miniupnpc
           echo "BOOST_ROOT=$(find "$(brew --cellar)/boost/"* -maxdepth 0 -type d | tail -n1)" >> "$GITHUB_ENV"
       - uses: actions/checkout@v4
         with:

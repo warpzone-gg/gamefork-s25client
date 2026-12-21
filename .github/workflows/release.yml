@@ -16,9 +16,16 @@ on:
         description: 'Version to build (no release is made)'
         required: true
         default: '0.0.0-test'
+      without_warpzone:
+        description: 'Build without libwarpzone (test builds only)'
+        type: boolean
+        default: false
 
 permissions:
   contents: read
+
+env:
+  S25COOP_NO_WARPZONE: ${{ inputs.without_warpzone && '1' || '' }}
 
 concurrency:
   group: release-${{ github.ref }}

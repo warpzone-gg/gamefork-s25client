@@ -38,7 +38,7 @@ tar -xJf "$IE" -C "$tmp"
 install -m755 "$tmp/innoextract-1.9-linux/bin/amd64/innoextract" "$STAGE/bin/"
 mkdir -p "$STAGE/licenses/innoextract" && cp "$tmp"/innoextract-1.9-linux/license/* "$STAGE/licenses/innoextract/"
 rm -rf "$tmp"
-mkdir -p "$STAGE/licenses/libwarpzone" && cp "$WZ"/LICENSE-* "$WZ/THIRD-PARTY-NOTICES.html" "$STAGE/licenses/libwarpzone/"
+[ -z "$WZ" ] || { mkdir -p "$STAGE/licenses/libwarpzone" && cp "$WZ"/LICENSE-* "$WZ/THIRD-PARTY-NOTICES.html" "$STAGE/licenses/libwarpzone/"; }
 cp tools/release/debian/s25rttr.png "$STAGE/s25coop.png"
 cp CHANGELOG.md README.md LICENSE "$STAGE/"
 echo "$VERSION" > "$STAGE/VERSION"

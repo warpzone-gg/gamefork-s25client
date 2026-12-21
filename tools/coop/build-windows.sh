@@ -43,7 +43,7 @@ x86_64-w64-mingw32-gcc -municode -mwindows -O2 -Wall -static -o "$STAGE/s25coop.
 rm -f "$STAGE/put your S2-Installation in here"
 cp tools/coop/s2-help.html "$STAGE/"
 mkdir -p "$STAGE/licenses/libwarpzone" "$STAGE/licenses/SDL2" "$STAGE/licenses/boost" "$STAGE/licenses/gcc"
-cp "$WZ"/LICENSE-* "$WZ/THIRD-PARTY-NOTICES.html" "$STAGE/licenses/libwarpzone/"
+[ -z "$WZ" ] || cp "$WZ"/LICENSE-* "$WZ/THIRD-PARTY-NOTICES.html" "$STAGE/licenses/libwarpzone/"
 cp "$P/share/licenses/SDL2/LICENSE.txt" "$STAGE/licenses/SDL2/" 2>/dev/null || true
 cp "$P/share/licenses/SDL2_mixer/LICENSE.txt" "$STAGE/licenses/SDL2/LICENSE-SDL2_mixer.txt" 2>/dev/null || true
 printf '%s\n' "Boost Software License 1.0: https://www.boost.org/LICENSE_1_0.txt" > "$STAGE/licenses/boost/LICENSE.txt"

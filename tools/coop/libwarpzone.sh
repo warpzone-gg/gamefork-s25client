@@ -6,12 +6,14 @@
 # .state/libwarpzone/ so it is fetched only once. Sourced by the build scripts:
 #   . tools/coop/libwarpzone.sh; WZ=$(libwarpzone_pkg x86_64-linux-gnu)
 # It comes from the Warpzone platform's GitHub release, or is copied from $S25COOP_LIBWARPZONE_SRC
-# (a folder holding libwarpzone-<version>-<target>/) when that is set.
+# (a folder holding libwarpzone-<version>-<target>/) when that is set. S25COOP_NO_WARPZONE=1: none (empty path),
+# the game is then built without Warpzone rooms (test builds only).
 LIBWARPZONE_VERSION=${LIBWARPZONE_VERSION:-0.3.73}
 LIBWARPZONE_REPO=${LIBWARPZONE_REPO:-warpzone-gg/warpzone}
 
 libwarpzone_pkg() { # libwarpzone_pkg <target> -> prints the package directory
     local target=$1 root name dir tmp ext
+    [ "${S25COOP_NO_WARPZONE:-}" = 1 ] && { echo "warning: building without libwarpzone" >&2; return 0; }
     root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
     name="libwarpzone-$LIBWARPZONE_VERSION-$target"
     dir="$root/.state/libwarpzone/$name"

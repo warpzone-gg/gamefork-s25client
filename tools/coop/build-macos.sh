@@ -32,7 +32,7 @@ APP="$STAGE/s25client.app"
 [ -x "$APP/Contents/MacOS/s25client" ] || { echo "no s25client in $APP" >&2; exit 1; }
 install -m755 tools/coop/s25coop.sh tools/coop/s2-extract.py "$STAGE/"
 install -m644 tools/coop/s2-help.html "$STAGE/"
-mkdir -p "$STAGE/licenses/libwarpzone" && cp "$WZ"/LICENSE-* "$WZ/THIRD-PARTY-NOTICES.html" "$STAGE/licenses/libwarpzone/"
+[ -z "$WZ" ] || { mkdir -p "$STAGE/licenses/libwarpzone" && cp "$WZ"/LICENSE-* "$WZ/THIRD-PARTY-NOTICES.html" "$STAGE/licenses/libwarpzone/"; }
 cp CHANGELOG.md README.md LICENSE "$STAGE/"
 echo "$VERSION" > "$STAGE/VERSION"
 # Smoke test: the bundled client starts and knows its version.

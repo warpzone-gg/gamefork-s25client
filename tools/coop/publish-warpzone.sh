@@ -15,7 +15,7 @@ WZ=${WZ:-wz}
 export WARPZONE_SERVER=${WARPZONE_SERVER:-https://warpzone.gg}
 : "${WARPZONE_PUBLISH_TOKEN:?WARPZONE_PUBLISH_TOKEN is not set}"
 ASSETS=("build/dist/s25coop-$VERSION-linux-x86_64.tar.gz" "build/dist/s25coop-$VERSION-portmaster.zip"
-        "build/dist/s25coop-$VERSION-windows-x86_64.zip" "build/dist/s25coop-$VERSION-macos-universal.tar.gz")
+        "build/dist/s25coop-$VERSION-windows-x86_64.zip" "build/dist/s25coop-$VERSION-macos.tar.gz")
 for a in "${ASSETS[@]}"; do [ -s "$a" ] || { echo "missing $a: build it first" >&2; exit 1; }; done
 tar -xzOf "${ASSETS[0]}" s25coop/VERSION | grep -qx "$VERSION" || { echo "the tarball is not version $VERSION" >&2; exit 1; }
 python3 -I -c 'import sys, zipfile; sys.exit(zipfile.ZipFile(sys.argv[1]).read("s25coop/VERSION").decode().strip() != sys.argv[2])' \

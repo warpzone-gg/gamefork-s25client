@@ -21,7 +21,7 @@ requires = "Your own copy of The Settlers II Gold Edition (installed folder, CD 
 hosted = true
 prerelease = true
 unpack = "extract"
-assets = { linux = "s25coop-*-linux-x86_64.tar.gz", deck = "s25coop-*-linux-x86_64.tar.gz", windows = "s25coop-*-windows-x86_64.zip", macos = "s25coop-*-macos-universal.tar.gz", portmaster = "s25coop-*-portmaster.zip" }
+assets = { linux = "s25coop-*-linux-x86_64.tar.gz", deck = "s25coop-*-linux-x86_64.tar.gz", windows = "s25coop-*-windows-x86_64.zip", macos = "s25coop-*-macos.tar.gz", portmaster = "s25coop-*-portmaster.zip" }
 
 [launch]
 exec = { linux = "s25coop/s25coop.sh", deck = "s25coop/s25coop.sh", windows = "s25coop/s25coop.exe", macos = "s25coop/s25coop.sh" }

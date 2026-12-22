@@ -3,7 +3,7 @@
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
 # Joins the arm64 and x86_64 macOS packages of tools/coop/build-macos.sh into one universal package (lipo on
-# every Mach-O file, then signed ad hoc again): build/dist/s25coop-<version>-macos-universal.tar.gz. Runs on a Mac.
+# every Mach-O file, then signed ad hoc again): build/dist/s25coop-<version>-macos.tar.gz. Runs on a Mac.
 #   tools/coop/merge-macos.sh <version> <arm64.tar.gz> <x86_64.tar.gz>
 set -euo pipefail
 VERSION=${1:?usage: merge-macos.sh <version> <arm64.tar.gz> <x86_64.tar.gz>}
@@ -36,7 +36,7 @@ done < <(find "$tmp/x86" -type f -print0)
 APP="$tmp/arm/s25coop/RTTR.app"
 cmake -DCMAKE_HOST_APPLE=1 -DAPP_DIR="$APP" -P "$ROOT/tools/release/signAppleBundle.cmake"
 lipo -info "$APP/Contents/MacOS/s25client"
-OUT="$ROOT/build/dist/s25coop-$VERSION-macos-universal.tar.gz"
+OUT="$ROOT/build/dist/s25coop-$VERSION-macos.tar.gz"
 mkdir -p "$(dirname "$OUT")"
 tar -czf "$OUT" -C "$tmp/arm" s25coop i18n
 ls -l "$OUT"

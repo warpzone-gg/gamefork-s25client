@@ -1,7 +1,7 @@
 # Copyright (C) 2026 s25coop contributors
 # SPDX-License-Identifier: GPL-2.0-or-later
 #
-# Release: a tag vX.Y.Z builds every platform (Linux x86_64, Windows x86_64, macOS universal, PortMaster aarch64),
+# Release: a tag vX.Y.Z builds every platform (Linux x86_64, Windows x86_64, macOS, PortMaster aarch64),
 # makes the GitHub release with the CHANGELOG.md section "## X.Y.Z" as notes, and publishes the same version to
 # warpzone.gg (needs the repository secret WARPZONE_PUBLISH_TOKEN). Run by hand (workflow_dispatch) it only builds.
 
@@ -142,6 +142,8 @@ jobs:
           - { os: macos-15-intel, arch: x86_64 }
     runs-on: ${{ matrix.os }}
     timeout-minutes: 120
+    # arm64 runners are often not available: without them the package is x86_64 only (Rosetta 2 on Apple Silicon)
+    continue-on-error: ${{ matrix.arch == 'arm64' }}
     env:
       HOMEBREW_NO_AUTO_UPDATE: 1
       HOMEBREW_NO_INSTALL_UPGRADE: 1
@@ -163,8 +165,9 @@ jobs:
           path: build/dist/s25coop-*-macos-${{ matrix.arch }}.tar.gz
           if-no-files-found: error
 
-  macos-universal:
+  macos-package:
     needs: [version, macos]
+    if: always() && needs.version.result == 'success'
     runs-on: macos-15-intel
     steps:
       - uses: actions/checkout@v4
@@ -173,19 +176,28 @@ jobs:
           pattern: macos-*
           path: in
           merge-multiple: true
-      - name: Merge
+      - name: Package
         run: |
           v="${{ needs.version.outputs.version }}"
-          tools/coop/merge-macos.sh "$v" "in/s25coop-$v-macos-arm64.tar.gz" "in/s25coop-$v-macos-x86_64.tar.gz"
+          ls -l in
+          [ -s "in/s25coop-$v-macos-x86_64.tar.gz" ] || { echo "no x86_64 macOS build"; exit 1; }
+          if [ -s "in/s25coop-$v-macos-arm64.tar.gz" ]; then
+            tools/coop/merge-macos.sh "$v" "in/s25coop-$v-macos-arm64.tar.gz" "in/s25coop-$v-macos-x86_64.tar.gz"
+          else
+            echo "::warning::no arm64 build: the macOS package is x86_64 only (runs through Rosetta 2 on Apple Silicon)"
+            mkdir -p build/dist && cp "in/s25coop-$v-macos-x86_64.tar.gz" "build/dist/s25coop-$v-macos.tar.gz"
+          fi
       - uses: actions/upload-artifact@v4
         with:
-          name: macos-universal
-          path: build/dist/s25coop-*-macos-universal.tar.gz
+          name: macos-package
+          path: build/dist/s25coop-*-macos.tar.gz
           if-no-files-found: error
 
   release:
-    needs: [version, linux, windows, portmaster, macos-universal]
-    if: github.event_name == 'push'
+    needs: [version, linux, windows, portmaster, macos-package]
+    if: >-
+      always() && github.event_name == 'push' && needs.linux.result == 'success' && needs.windows.result == 'success'
+      && needs.portmaster.result == 'success' && needs.macos-package.result == 'success'
     runs-on: ubuntu-latest
     permissions:
       contents: write
@@ -193,7 +205,7 @@ jobs:
       - uses: actions/checkout@v4
       - uses: actions/download-artifact@v4
         with:
-          pattern: '{linux,windows,portmaster,macos-universal}'
+          pattern: '{linux,windows,portmaster,macos-package}'
           path: build/dist
           merge-multiple: true
       - name: Release notes
@@ -210,7 +222,7 @@ jobs:
           v="${{ needs.version.outputs.version }}"
           gh release create "v$v" --title "The Settlers II: Coop $v" --notes-file "build/dist/notes-$v.md" \
             build/dist/s25coop-$v-linux-x86_64.tar.gz build/dist/s25coop-$v-windows-x86_64.zip \
-            build/dist/s25coop-$v-macos-universal.tar.gz build/dist/s25coop-$v-portmaster.zip
+            build/dist/s25coop-$v-macos.tar.gz build/dist/s25coop-$v-portmaster.zip
       - name: Publish to warpzone.gg
         env:
           WARPZONE_PUBLISH_TOKEN: ${{ secrets.WARPZONE_PUBLISH_TOKEN }}

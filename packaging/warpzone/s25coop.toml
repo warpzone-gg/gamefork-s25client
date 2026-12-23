@@ -1,7 +1,8 @@
 # Warpzone descriptor of s25coop (hosted releases on warpzone.gg).
 # Delivered with every release: tools/coop/publish-warpzone.sh passes it to `wz publish --descriptor`.
 id = "s25coop"
-name = "The Settlers II: Coop"
+name = "Return to the Roots: Coop"
+plays = "The Settlers II Gold Edition"
 steamgriddb = 5247477
 tagline = "The Settlers II campaigns together: many players, one tribe"
 description = """
@@ -94,6 +95,7 @@ achievements = true
 translations = ["en", "de", "fr", "es", "zh-Hans", "ru", "pt-BR"]
 
 [steam]
+# Kept as it was: the Steam shortcut id is made from the name, a new name would add a second shortcut on Decks.
 name = "The Settlers II: Coop"
 
 [[achievements]]

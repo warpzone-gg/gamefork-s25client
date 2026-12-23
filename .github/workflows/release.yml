@@ -220,7 +220,7 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           v="${{ needs.version.outputs.version }}"
-          gh release create "v$v" --title "The Settlers II: Coop $v" --notes-file "build/dist/notes-$v.md" \
+          gh release create "v$v" --title "Return to the Roots: Coop $v" --notes-file "build/dist/notes-$v.md" \
             build/dist/s25coop-$v-linux-x86_64.tar.gz build/dist/s25coop-$v-windows-x86_64.zip \
             build/dist/s25coop-$v-macos.tar.gz build/dist/s25coop-$v-portmaster.zip
       - name: Publish to warpzone.gg

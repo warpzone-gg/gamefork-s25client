@@ -30,7 +30,7 @@ grep -q '[^[:space:]]' "$NOTES" || { echo "CHANGELOG.md has no section '## $VERS
 cat "$NOTES"
 
 DESC=packaging/warpzone/s25coop.toml
-"$WZ" publish s25coop "$VERSION" --prerelease --name "The Settlers II: Coop $VERSION" --notes "$NOTES" \
+"$WZ" publish s25coop "$VERSION" --prerelease --name "Return to the Roots: Coop $VERSION" --notes "$NOTES" \
     --descriptor "$DESC" "${ASSETS[@]}"
 if curl -fsS "$WARPZONE_SERVER/api/v1/games/s25coop/releases/$VERSION" >/dev/null; then echo "published s25coop $VERSION"
 else echo "warning: could not read the release back from the server" >&2; fi

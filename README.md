@@ -7,7 +7,7 @@ SPDX-License-Identifier: GPL-2.0-or-later
 Forked from [Return To The Roots](https://github.com/Return-To-The-Roots/s25client) by its contributors;
 all credit for the base goes to them.
 
-# The Settlers II: Coop
+# Return to the Roots: Coop
 
 **Play the Settlers II campaigns together.** Any number of players steer the *one* tribe of a campaign
 mission — on one screen with controllers, or online — and carry on with the same campaign later.

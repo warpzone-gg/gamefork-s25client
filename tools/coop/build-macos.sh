@@ -21,9 +21,11 @@ mkdir -p build/dist
 WZ=$(libwarpzone_pkg universal-apple-darwin)
 # Fan campaigns that are fetched, not stored here
 tools/coop/fan-campaigns.sh
+# No -Werror: Homebrew's Boost moves on (1.92's ptr_container headers warn); Linux CI keeps it on.
 cmake -S . -B "$BUILD" -G Ninja -DCMAKE_BUILD_TYPE=Release -DRTTR_VERSION="$VERSION" \
     ${CCACHE:+-DCMAKE_C_COMPILER_LAUNCHER=ccache -DCMAKE_CXX_COMPILER_LAUNCHER=ccache} \
-    -DCMAKE_INSTALL_PREFIX="$STAGE" -DBUILD_TESTING=OFF -DRTTR_BUILD_UPDATER=OFF -DRTTR_SIGN_BUNDLE_ON_INSTALL=OFF -DRTTR_WARPZONE_DIR="$WZ" ${S25COOP_NO_WARPZONE:+-DRTTR_ENABLE_WERROR=OFF}
+    -DCMAKE_INSTALL_PREFIX="$STAGE" -DBUILD_TESTING=OFF -DRTTR_BUILD_UPDATER=OFF -DRTTR_SIGN_BUNDLE_ON_INSTALL=OFF -DRTTR_WARPZONE_DIR="$WZ" \
+    -DRTTR_ENABLE_WERROR=OFF
 cmake --build "$BUILD" --parallel "${JOBS:-$(sysctl -n hw.ncpu)}"
 rm -rf "$STAGE"
 # Installs RTTR.app with its libraries (fixup_bundle).

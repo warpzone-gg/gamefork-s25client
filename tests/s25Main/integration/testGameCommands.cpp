@@ -347,6 +347,26 @@ BOOST_FIXTURE_TEST_CASE(UpgradeRoadTest, WorldWithGCExecution2P)
     BOOST_TEST(world.getPointRoad(middleFlag, Direction::West) == PointRoad::Donkey);
 }
 
+BOOST_FIXTURE_TEST_CASE(RoadUpgradedBeforeCarrierStillGetsDonkey, WorldWithGCExecution2P)
+{
+    auto* hq = world.getSpecObj<nobBaseWarehouse>(hqPos);
+    hq->addToInventory(PeopleCounts::make(Job::PackDonkey, 2), true);
+    BOOST_TEST_REQUIRE(hq->getNumRealFigures(Job::Helper) == 0u);
+    // No carriers available: the road is built and upgraded without one
+    const MapPoint hqFlagPos = world.getNeighbour(hqPos, Direction::SouthEast);
+    this->BuildRoad(hqFlagPos, false, std::vector<Direction>(4, Direction::East));
+    const RoadSegment* road = world.getSpecObj<noFlag>(hqFlagPos)->getRoute(Direction::East);
+    BOOST_TEST_REQUIRE(road);
+    BOOST_TEST_REQUIRE(!road->hasCarrier(0));
+    this->UpgradeRoad(hqFlagPos, Direction::East);
+    BOOST_TEST_REQUIRE(!road->hasCarrier(1));
+    // Carriers become available later: the road gets one, and then its donkey
+    hq->addToInventory(PeopleCounts::make(Job::Helper, 5), true);
+    world.getPlayer(curPlayer).findCarrierForAllRoads();
+    BOOST_TEST_REQUIRE(road->hasCarrier(0));
+    RTTR_EXEC_TILL(1000, road->hasCarrier(1));
+}
+
 BOOST_FIXTURE_TEST_CASE(PlayerEconomySettings, WorldWithGCExecution2P)
 {
     // Execute for both players to make sure they don't influence each other

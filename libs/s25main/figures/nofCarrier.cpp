@@ -515,6 +515,11 @@ void nofCarrier::goalReached()
     // Wir arbeiten schonmal
     startWorking();
 
+    // A donkey road that was upgraded before it had a carrier could not order its donkey then (it needs a carrier
+    // first): do that now that the carrier is here
+    if(ct == CarrierType::Normal)
+        workplace->tryGetDonkey();
+
     auto* rn = world->getSpecObj<noRoadNode>(pos);
     for(const auto dir : helpers::EnumRange<Direction>{})
     {

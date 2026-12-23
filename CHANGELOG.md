@@ -3,6 +3,11 @@
 What changed for players, newest first. Each release's notes in the Warpzone launcher are its section
 here, and the game shows the new sections after an update.
 
+## 0.1.68
+
+- Donkeys now come to a donkey road that was upgraded before its carrier arrived. Such roads used to wait for a
+  new donkey to be bred first.
+
 ## 0.1.67
 
 - Roman campaign: winning mission 6 now opens only mission 7, as in the original game. Mission 8 opens once you

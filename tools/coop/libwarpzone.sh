@@ -8,7 +8,7 @@
 # It comes from the Warpzone platform's GitHub release, or is copied from $S25COOP_LIBWARPZONE_SRC
 # (a folder holding libwarpzone-<version>-<target>/) when that is set. S25COOP_NO_WARPZONE=1: none (empty path),
 # the game is then built without Warpzone rooms (test builds only).
-LIBWARPZONE_VERSION=${LIBWARPZONE_VERSION:-0.3.73}
+LIBWARPZONE_VERSION=${LIBWARPZONE_VERSION:-0.3.84}
 LIBWARPZONE_REPO=${LIBWARPZONE_REPO:-warpzone-gg/warpzone}
 
 libwarpzone_pkg() { # libwarpzone_pkg <target> -> prints the package directory
